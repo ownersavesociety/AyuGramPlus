@@ -723,6 +723,14 @@ void ChatStyle::clearColorIndexCaches() {
 
 void ChatStyle::assignPalette(not_null<const style::palette*> palette) {
 	*static_cast<style::palette*>(this) = *palette;
+	if (const auto customLink = CustomBubbleLinkColorOverride()) {
+		int r = 0, g = 0, b = 0, a = 255;
+		customLink->getRgb(&r, &g, &b, &a);
+		historyLinkInFg().set(uchar(r), uchar(g), uchar(b), uchar(a));
+		historyLinkInFgSelected().set(uchar(r), uchar(g), uchar(b), uchar(a));
+		historyLinkOutFg().set(uchar(r), uchar(g), uchar(b), uchar(a));
+		historyLinkOutFgSelected().set(uchar(r), uchar(g), uchar(b), uchar(a));
+	}
 
 	// Only our own icons. style::internal::ResetIcons() would instead reset
 	// every icon in the process - including the app's, which this palette has

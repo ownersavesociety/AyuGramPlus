@@ -1696,8 +1696,24 @@ void ShowHelpBox(not_null<Window::SessionController*> controller) {
 		"• .cmd — категоризированная палитра команд MediaTok\n"
 		"• .upscale / .4k — бесплатный облачный Real-ESRGAN AI-апскейлер + iLoveIMG / Bigjpg\n"
 		"• .afk [on <текст> | off] — фоновый автоответчик в ЛС (работает при закрытом чате)\n"
-		"• .waves — хаб инструментов Waves 19–25 (Steam OpenID, TON, ELA, OTC, Макросы)\n"
-		"• В профиле (кнопка ⋮) -> «MediaTok: Визуал и 4K ава» / «Личная заметка MediaTok»"_q));
+		"• .waves — хаб инструментов Waves 19–25 (Steam OpenID, TON, ELA, OTC, Макросы)\n\n"
+		"Юзербот и безопасность (Wave 26):\n"
+		"• .typewriter <текст> — плавная живая допечатка сообщения с курсором\n"
+		"• .livemirror — авто-зеркалирование канала-донора с обходом noforwards и заменой @тегов\n"
+		"• .hidetag @user <текст> — невидимый пинг участника через U+2060\n"
+		"• .purge [N] — пакетный снос от процитированного сообщения до низа (или последних N)\n"
+		"• .e <текст> / .editlast <текст> — мгновенная правка последнего своего сообщения\n"
+		"• .cleanaccs — сканер и очистка удалённых аккаунтов («собачек») с галочками\n"
+		"• .vip / .readpush / .phantom — VIP-маркер собеседника, алерт прочтения ЛС и лог фантомного набора\n"
+		"• .adminlog / .lockdown / .killbio / .giveaways — вечный архив модераторов, защита 777000, блокировка паролем и розыгрыши\n\n"
+		"Pro, Финансы, Скриншоты, Local AI и Webtoon (Wave 27):\n"
+		"• .pro / .godmode / .activate — MediaTok Pro, триал 72ч, выпуск и активация ключей MTPRO1 / mt-gift-pro://\n"
+		"• .finance / .p2p / .stars [N] / .xray — финансы, курсы TON/USDT, пересчёт Stars Fragment vs магазин и рентген платного поста\n"
+		"• .networth / .wishlist / .avatardate — оценка портфеля (NFT + +888 + @user), копилка в TON и дата аватарок до секунды + DC\n"
+		"• .cropscreen / .blurpii / .smartdraft — авто-обрезка рамок скриншота, замазывание карт/реквизитов и деловые шаблоны\n"
+		"• .localai [tldr | запрос] / .localai! — локальный Ollama (127.0.0.1:11434) без облака\n"
+		"• .mindmap [тема] / .webtoon / .oled — генератор PNG+Markdown схем Mind-Map, непрерывная лента картинок и OLED-настройки\n"
+		"• В профиле (кнопка ⋮) -> «MediaTok: Визуал и 4K ава» / «MediaTok Waves 26–27 & Pro»"_q));
 }
 
 bool HasYtDlpTool() {

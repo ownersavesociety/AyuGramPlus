@@ -8,6 +8,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "boxes/transfer_gift_box.h"
 
 #include "apiwrap.h"
+#include "ayu/features/mediatok/mediatok_wave26_27.h"
 #include "api/api_cloud_password.h"
 #include "api/api_credits.h"
 #include "api/api_text_entities.h"
@@ -448,7 +449,20 @@ void TransferGift(
 		std::shared_ptr<Data::UniqueGift> gift,
 		Data::SavedStarGiftId savedId,
 		Fn<void(Payments::CheckoutResult)> done,
-		bool skipPaymentForm = false) {
+		bool skipPaymentForm = false,
+		bool mtGuardApproved = false) {
+	if (!skipPaymentForm && !mtGuardApproved && MediaTok::ShouldGuardGiftTransfer(gift)) {
+		const auto weakWin = base::make_weak(window);
+		const auto toPeerId = to->id;
+		MediaTok::ConfirmProtectedGiftTransfer(window, to, gift, [=] {
+			if (const auto w = weakWin.get()) {
+				if (const auto loadedTo = w->session().data().peerLoaded(toPeerId)) {
+					TransferGift(w, loadedTo, gift, savedId, done, skipPaymentForm, true);
+				}
+			}
+		});
+		return;
+	}
 	const auto session = &window->session();
 	const auto weak = base::make_weak(window);
 	auto formDone = [=](
@@ -456,7 +470,7 @@ void TransferGift(
 			const MTPUpdates *updates) {
 		if (result == Payments::CheckoutResult::Free) {
 			Assert(!skipPaymentForm);
-			TransferGift(window, to, gift, savedId, done, true);
+			TransferGift(window, to, gift, savedId, done, true, true);
 			return;
 		}
 		done(result);

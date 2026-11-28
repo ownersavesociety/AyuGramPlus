@@ -17,6 +17,7 @@
 #include "ayu/features/forward/ayu_forward.h"
 #include "ayu/features/forward/ayu_forward_rich.h"
 #include "ayu/features/mediatok/mediatok_features.h"
+#include "ayu/features/mediatok/mediatok_wave26_27.h"
 #include "ayu/ui/context_menu/menu_item_subtext.h"
 #include "ayu/ui/boxes/edit_mark_box.h"
 #include "ayu/ui/message_history/history_section.h"
@@ -407,6 +408,24 @@ void AddAyuGramActions(PeerData *peerData,
 						}));
 				},
 				&st::menuIconTimer);
+			addAction(
+				u"Инструменты Waves 26–27 & Pro"_q,
+				[=] {
+					MediaTok::ShowWave26_27HubBox(sessionController, peerData);
+				},
+				&st::menuIconBot);
+			addAction(
+				u"Оценка портфеля (.networth)"_q,
+				[=] {
+					MediaTok::ShowProfileNetWorthBox(sessionController, peerData);
+				},
+				&st::menuIconGiftPremium);
+			addAction(
+				u"Дата загрузки аватарок (.avatardate)"_q,
+				[=] {
+					MediaTok::ShowAvatarDatesBox(sessionController, peerData);
+				},
+				&st::menuIconPhoto);
 			addAction(
 				u"Справка команд (.mt)"_q,
 				[=] {
@@ -1150,6 +1169,67 @@ void AddAskGeminiAction(
 	const auto weak = base::make_weak(controller);
 	const auto itemId = item->fullId();
 	const auto owner = &item->history()->owner();
+	const auto proToken = MediaTok::ExtractProGiftTokenFromText(item->originalText().text);
+	if (!proToken.isEmpty()) {
+		menu->addAction(
+			u"Активировать подарок MediaTok Pro"_q,
+			[=] {
+				if (const auto strong = weak.get()) {
+					MediaTok::ActivateProTokenInteractive(strong, proToken);
+				}
+			},
+			&st::menuIconGiftPremium);
+	}
+	if (MediaTok::CanInspectPaidPostOrStars(item)) {
+		menu->addAction(
+			u"Рентген платного поста / Stars"_q,
+			[=] {
+				const auto strong = weak.get();
+				if (!strong) return;
+				if (const auto current = owner->message(itemId)) {
+					MediaTok::ShowPaidPostXRayBox(strong, current);
+				}
+			},
+			&st::menuIconInfo);
+	}
+	if (media && media->photo()) {
+		menu->addAction(
+			u"Открыть ленту Webtoon (.webtoon)"_q,
+			[=] {
+				const auto strong = weak.get();
+				if (!strong) return;
+				if (const auto current = owner->message(itemId)) {
+					MediaTok::ShowWebtoonReaderBox(strong, current->history()->peer, current);
+				}
+			},
+			&st::menuIconPhoto);
+	}
+	if (hasText) {
+		menu->addAction(
+			u"Схема Mind-Map (.mindmap)"_q,
+			[=] {
+				const auto strong = weak.get();
+				if (!strong) return;
+				if (const auto current = owner->message(itemId)) {
+					MediaTok::ShowMindMapGeneratorBox(strong, current->history(), QString(), current);
+				}
+			},
+			&st::menuIconEdit);
+	}
+	if (const auto fromPeer = item->from(); fromPeer && !fromPeer->isSelf()) {
+		const auto fromId = fromPeer->id;
+		const bool vipNow = MediaTok::IsVipPeer(fromPeer);
+		menu->addAction(
+			vipNow ? u"Снять VIP-маркер с автора"_q : u"VIP-маркер автора (.vip)"_q,
+			[=] {
+				const auto strong = weak.get();
+				if (!strong) return;
+				if (const auto loaded = owner->peerLoaded(fromId)) {
+					MediaTok::ToggleVipPeer(strong, loaded);
+				}
+			},
+			&st::menuIconFave);
+	}
 	if (canTranscribe) {
 		menu->addAction(
 			u"Расшифровать (AI)"_q,

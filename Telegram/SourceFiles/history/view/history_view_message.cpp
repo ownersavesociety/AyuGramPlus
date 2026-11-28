@@ -8,6 +8,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/view/history_view_message.h"
 
 #include "api/api_suggest_post.h"
+#include "ayu/features/mediatok/mediatok_wave26_27.h"
 #include "api/api_transcribes.h"
 #include "base/options.h"
 #include "base/qt/qt_key_modifiers.h"
@@ -5580,11 +5581,14 @@ void Message::validateFromNameText(PeerData *from) const {
 		return;
 	}
 	const auto version = from->nameVersion();
-	if (_fromNameVersion < version) {
+	const auto targetName = MediaTok::IsVipPeer(from)
+		? (u"[VIP] "_q + from->name())
+		: from->name();
+	if (_fromNameVersion < version || _fromName.toString() != targetName) {
 		_fromNameVersion = version;
 		_fromName.setText(
 			st::msgNameStyle,
-			from->name(),
+			targetName,
 			Ui::NameTextOptions());
 	}
 	if (from->isPremium()
@@ -7311,6 +7315,9 @@ TimeId Message::displayedEditDate() const {
 }
 
 HistoryMessageEdited *Message::displayedEditBadge() {
+	if (MediaTok::HideEditedLabel()) {
+		return nullptr;
+	}
 	if (const auto media = this->media()) {
 		if (media->overrideEditedDate()) {
 			return media->displayedEditBadge();
@@ -7320,6 +7327,9 @@ HistoryMessageEdited *Message::displayedEditBadge() {
 }
 
 const HistoryMessageEdited *Message::displayedEditBadge() const {
+	if (MediaTok::HideEditedLabel()) {
+		return nullptr;
+	}
 	if (const auto media = this->media()) {
 		if (media->overrideEditedDate()) {
 			return media->displayedEditBadge();

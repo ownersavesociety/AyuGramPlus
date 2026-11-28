@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "history/view/history_view_bottom_info.h"
 
+#include "ayu/features/mediatok/mediatok_wave26_27.h"
 #include "ui/chat/message_bubble.h"
 #include "ui/chat/chat_style.h"
 #include "ui/effects/reaction_fly_animation.h"
@@ -505,7 +506,7 @@ void BottomInfo::layoutDateText() {
 			: updated
 			? (tr::lng_ephemeral_updated(tr::now) + ' ')
 			: (_data.flags & Data::Flag::Edited)
-			? (settings.editedMark() + ' ')
+			? (MediaTok::HideEditedLabel() ? QString() : (settings.editedMark() + ' '))
 			: (_data.flags & Data::Flag::EstimateDate)
 			? (tr::lng_approximate(tr::now) + ' ')
 			: _data.scheduleRepeatPeriod

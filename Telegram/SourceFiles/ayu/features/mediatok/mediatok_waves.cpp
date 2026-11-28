@@ -5,6 +5,7 @@
 #include "api/api_sending.h"
 #include "ayu/ayu_settings.h"
 #include "ayu/features/mediatok/mediatok_features.h"
+#include "ayu/features/mediatok/mediatok_wave26_27.h"
 #include "ayu/utils/telegram_helpers.h"
 #include "base/call_delayed.h"
 #include "base/random.h"
@@ -1606,6 +1607,16 @@ void ShowCommandPaletteBox(not_null<Window::SessionController*> controller, Peer
 			});
 		};
 
+		addCategory(u"PRO, КОНТРОЛЬ И СТУДИЯ (WAVES 26–27)"_q);
+		addAction(u"Все инструменты Waves 26–27 (.waves26)"_q, [=] { ShowWave26_27HubBox(controller, targetPeer); });
+		addAction(u"MediaTok Pro Hub + Триал 72ч + mt-gift-pro:// (.pro)"_q, [=] { ShowMediaTokProHubBox(controller, targetPeer); });
+		addAction(u"Финансы, P2P курсы, NetWorth и боты (.finance)"_q, [=] { ShowFinanceHubBox(controller, targetPeer); });
+		addAction(u"Скриншот-студия: обрезка и замазывание реквизитов (.blurpii)"_q, [=] { ShowScreenshotPrivacyStudioBox(controller); });
+		addAction(u"Локальный ИИ Ollama без облака (.localai)"_q, [=] { ShowLocalAiHubBox(controller, targetPeer->owner().history(targetPeer).get()); });
+		addAction(u"Схемы Mind-Map в PNG и Markdown (.mindmap)"_q, [=] { ShowMindMapGeneratorBox(controller, targetPeer->owner().history(targetPeer).get()); });
+		addAction(u"Непрерывная лента картинок (.webtoon)"_q, [=] { ShowWebtoonReaderBox(controller, targetPeer); });
+		addAction(u"OLED-шрифты, скрытие edited, радиус медиа и ссылки"_q, [=] { ShowUiVisualTweaksBox(controller); });
+
 		addCategory(u"МЕДИА И ОНЛАЙН-АПСКЕЙЛ"_q);
 		addAction(u"Онлайн AI-апскейлер фото (Real-ESRGAN / iLoveIMG / Bigjpg)"_q, [=] { ShowOnlineUpscalerBox(controller); });
 		addAction(u"Offline Music Hub (.music)"_q, [=] { ShowMusicHubBox(controller); });
@@ -1976,6 +1987,8 @@ void ShowWavesHubBox(not_null<Window::SessionController*> controller, PeerData *
 			});
 		};
 		addCmdBtn(u"Палитра команд по категориям (.cmd)"_q, [=] { ShowCommandPaletteBox(controller, targetPeer); });
+		addCmdBtn(u"MediaTok Pro, Финансы, Контроль и Студия (.waves26)"_q, [=] { ShowWave26_27HubBox(controller, targetPeer); });
+		addCmdBtn(u"MediaTok Pro Hub + Триал 72ч (.pro)"_q, [=] { ShowMediaTokProHubBox(controller, targetPeer); });
 		addCmdBtn(u"Отправить нативный подарок / NFT в чат (.gift)"_q, [=] { ShowVisualGiftSenderBox(controller, targetPeer); });
 		addCmdBtn(u"Мои интеграции (Steam, Spotify, Discord, YouTube...)"_q, [=] { ShowIntegrationsManagerBox(controller, controller->session().user()); });
 		addCmdBtn(u"Онлайн AI-апскейл фото (Real-ESRGAN / iLoveIMG)"_q, [=] { ShowOnlineUpscalerBox(controller); });
@@ -2234,6 +2247,10 @@ bool HandleWavesOutgoingText(
 		return true;
 	}
 
+	if (HandleWave26_27OutgoingText(controller, message)) {
+		return true;
+	}
+
 	// Non-command outgoing guards & transforms
 	const auto cfg = LoadWavesConfig();
 	if (!trimmed.startsWith('.') && ContainsDialogInArray(cfg.value(u"frozenPeers"_q).toArray(), dialogId)) {
@@ -2311,6 +2328,7 @@ void OnWavesOutgoingMessageSent(not_null<HistoryItem*> item) {
 }
 
 void OnWavesIncomingMessage(not_null<HistoryItem*> item) {
+	OnWave26_27IncomingMessage(item);
 	if (item->out() || !item->isRegular() || item->id <= 0) {
 		return;
 	}

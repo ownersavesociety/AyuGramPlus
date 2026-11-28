@@ -7,11 +7,17 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
+#include <QtGui/QColor>
+#include <optional>
+
 namespace Ui {
 
 void SetAppliedBubbleRadius(int value);
 void SetBubbleRadiusOverride(int value);
 void ClearBubbleRadiusOverride();
+void SetSyncMediaThumbRadiusWithBubble(bool enabled);
+void SetCustomBubbleLinkColorOverride(std::optional<QColor> color);
+[[nodiscard]] std::optional<QColor> CustomBubbleLinkColorOverride();
 
 [[nodiscard]] int BubbleRadiusSmall();
 [[nodiscard]] int BubbleRadiusLarge();

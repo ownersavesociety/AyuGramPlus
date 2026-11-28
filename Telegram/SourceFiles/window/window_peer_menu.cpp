@@ -87,6 +87,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "window/window_session_controller.h"
 #include "window/window_controller.h"
 #include "ayu/features/mediatok/mediatok_features.h"
+#include "ayu/features/mediatok/mediatok_wave26_27.h"
 #include "ayu/features/mediatok/mediatok_waves.h"
 #include "settings/sections/settings_advanced.h"
 #include "settings/sections/settings_premium.h"
@@ -1936,6 +1937,9 @@ void Filler::fillContextMenuActions() {
 		_addAction(peer->isSelf() ? u"MediaTok: Мои интеграции"_q : u"MediaTok: Интеграции профиля"_q, [=] {
 			MediaTok::ShowIntegrationsManagerBox(controller, peer);
 		}, &st::menuIconLink);
+		_addAction(u"MediaTok: Waves 26–27 & Pro"_q, [=] {
+			MediaTok::ShowWave26_27HubBox(controller, peer);
+		}, &st::menuIconBot);
 	}
 	addDeleteChat();
 	addLeaveChat();
@@ -1977,6 +1981,9 @@ void Filler::fillHistoryActions() {
 		_addAction(peer->isSelf() ? u"MediaTok: Мои интеграции"_q : u"MediaTok: Интеграции профиля"_q, [=] {
 			MediaTok::ShowIntegrationsManagerBox(controller, peer);
 		}, &st::menuIconLink);
+		_addAction(u"MediaTok: Waves 26–27 & Pro"_q, [=] {
+			MediaTok::ShowWave26_27HubBox(controller, peer);
+		}, &st::menuIconBot);
 	}
 	addDeleteChat();
 	addLeaveChat();
@@ -2012,6 +2019,9 @@ void Filler::fillProfileActions() {
 		_addAction(peer->isSelf() ? u"MediaTok: Мои интеграции"_q : u"MediaTok: Интеграции профиля"_q, [=] {
 			MediaTok::ShowIntegrationsManagerBox(controller, peer);
 		}, &st::menuIconLink);
+		_addAction(u"MediaTok: Waves 26–27 & Pro"_q, [=] {
+			MediaTok::ShowWave26_27HubBox(controller, peer);
+		}, &st::menuIconBot);
 	}
 	addViewDiscussion();
 	addDirectMessages();

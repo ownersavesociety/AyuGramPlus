@@ -8,6 +8,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "api/api_chat_invite.h"
 
 #include "apiwrap.h"
+#include "ayu/features/mediatok/mediatok_wave26_27.h"
 #include "api/api_credits.h"
 #include "boxes/premium_limits_box.h"
 #include "core/application.h"
@@ -690,6 +691,7 @@ void CheckChatInvite(
 			}
 		};
 		result.match([=](const MTPDchatInvite &data) {
+			MediaTok::WarnIfInviteRequestNeeded(strong, data);
 			const auto isGroup = !data.is_broadcast();
 			const auto hasPricing = !!data.vsubscription_pricing();
 			const auto canRefulfill = data.is_can_refulfill_subscription();

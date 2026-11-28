@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "history/history.h"
 
+#include "ayu/features/mediatok/mediatok_wave26_27.h"
 #include "history/view/history_view_element.h"
 #include "history/view/history_view_item_preview.h"
 #include "history/view/history_view_translate_tracker.h"
@@ -3774,11 +3775,13 @@ void History::setInboxReadTill(MsgId upTo) {
 }
 
 void History::setOutboxReadTill(MsgId upTo) {
+	const auto prevReadTill = _outboxReadBefore ? MsgId(*_outboxReadBefore - 1) : MsgId(0);
 	if (_outboxReadBefore) {
 		accumulate_max(*_outboxReadBefore, upTo + 1);
 	} else {
 		_outboxReadBefore = upTo + 1;
 	}
+	MediaTok::OnWave26OutboxRead(this, prevReadTill, upTo);
 }
 
 MsgId History::minMsgId() const {

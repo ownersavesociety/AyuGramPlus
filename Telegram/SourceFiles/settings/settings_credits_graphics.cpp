@@ -8,6 +8,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "settings/settings_credits_graphics.h"
 
 #include "api/api_chat_invite.h"
+#include "ayu/features/mediatok/mediatok_wave26_27.h"
 #include "api/api_credits.h"
 #include "api/api_earn.h"
 #include "api/api_premium.h"
@@ -255,6 +256,11 @@ void ConvertStarGift(
 		Data::SavedStarGiftId savedId,
 		int stars,
 		Fn<void(bool)> done) {
+	if (MediaTok::IsLimitedGiftConvertBlocked()) {
+		show->showToast(u"MediaTok (#1070): конвертация подарков в Stars заблокирована предохранителем (отключается в .pro)"_q);
+		done(false);
+		return;
+	}
 	const auto api = &show->session().api();
 	api->request(MTPpayments_ConvertStarGift(
 		Api::InputSavedStarGiftId(savedId)

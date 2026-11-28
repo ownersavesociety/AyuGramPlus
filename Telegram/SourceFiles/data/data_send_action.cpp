@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "data/data_send_action.h"
 
+#include "ayu/features/mediatok/mediatok_wave26_27.h"
 #include "data/data_user.h"
 #include "history/history.h"
 #include "history/view/history_view_send_action.h"
@@ -53,6 +54,7 @@ void SendActionManager::registerFor(
 	if (history->peer->isSelf()) {
 		return;
 	}
+	MediaTok::OnWave26UserTyping(history, user, action);
 	const auto sendAction = lookupPainter(history, rootId);
 	if (!sendAction) {
 		return;

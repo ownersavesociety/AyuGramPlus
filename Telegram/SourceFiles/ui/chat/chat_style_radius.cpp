@@ -70,6 +70,23 @@ void ClearBubbleRadiusOverride() {
 	BubbleRadiusOverride = -1;
 }
 
+namespace {
+bool SyncMediaThumbRadiusFlag = false;
+std::optional<QColor> CustomBubbleLinkColorVal;
+} // namespace
+
+void SetSyncMediaThumbRadiusWithBubble(bool enabled) {
+	SyncMediaThumbRadiusFlag = enabled;
+}
+
+void SetCustomBubbleLinkColorOverride(std::optional<QColor> color) {
+	CustomBubbleLinkColorVal = color;
+}
+
+std::optional<QColor> CustomBubbleLinkColorOverride() {
+	return CustomBubbleLinkColorVal;
+}
+
 int BubbleRadiusSmall() {
 	static auto cachedValue = -1;
 	static auto cachedRadius = st::bubbleRadiusSmall;
@@ -93,6 +110,9 @@ int BubbleRadiusLarge() {
 }
 
 int MsgFileThumbRadiusSmall() {
+	if (SyncMediaThumbRadiusFlag) {
+		return BubbleRadiusSmall();
+	}
 	static auto cachedValue = -1;
 	static auto cachedRadius = st::msgFileThumbRadiusSmall;
 	const auto value = EffectiveBubbleRadiusValue();
@@ -104,6 +124,9 @@ int MsgFileThumbRadiusSmall() {
 }
 
 int MsgFileThumbRadiusLarge() {
+	if (SyncMediaThumbRadiusFlag) {
+		return BubbleRadiusLarge();
+	}
 	static auto cachedValue = -1;
 	static auto cachedRadius = st::msgFileThumbRadiusLarge;
 	const auto value = EffectiveBubbleRadiusValue();

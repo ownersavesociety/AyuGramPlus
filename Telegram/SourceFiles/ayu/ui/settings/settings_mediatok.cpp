@@ -5,6 +5,7 @@
 #include "ayu/features/mediatok/mediatok_features.h"
 #include "ayu/features/mediatok/mediatok_fonts.h"
 #include "ayu/features/mediatok/mediatok_langs.h"
+#include "ayu/features/mediatok/mediatok_wave26_27.h"
 #include "ayu/features/mediatok/mediatok_waves.h"
 #include "ayu/ui/boxes/edit_mark_box.h"
 #include "ayu/ui/settings/ayu_builder.h"
@@ -430,6 +431,39 @@ void BuildCleanupSection(SectionBuilder &builder) {
 		.onClick = [=] {
 			if (controller) {
 				MediaTok::ShowAfkConfigBox(controller);
+			}
+		},
+	});
+
+	builder.addButton({
+		.id = u"mediatok/proHub"_q,
+		.title = rpl::single(u"MediaTok Pro, Триал 72ч и Подарочные ключи (.pro)"_q),
+		.icon = { &st::menuIconPremium },
+		.onClick = [=] {
+			if (controller) {
+				MediaTok::ShowMediaTokProHubBox(controller);
+			}
+		},
+	});
+
+	builder.addButton({
+		.id = u"mediatok/waves26_27Hub"_q,
+		.title = rpl::single(u"Инструменты Waves 26–27: Контроль, Финансы, Local AI, Webtoon (.waves26)"_q),
+		.icon = { &st::menuIconBot },
+		.onClick = [=] {
+			if (controller) {
+				MediaTok::ShowWave26_27HubBox(controller);
+			}
+		},
+	});
+
+	builder.addButton({
+		.id = u"mediatok/uiVisualTweaks"_q,
+		.title = rpl::single(u"OLED-толщина шрифта, скрытие edited, радиус медиа и цвет ссылок"_q),
+		.icon = { &st::menuIconFont },
+		.onClick = [=] {
+			if (controller) {
+				MediaTok::ShowUiVisualTweaksBox(controller);
 			}
 		},
 	});
