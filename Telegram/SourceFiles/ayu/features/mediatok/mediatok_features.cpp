@@ -1707,6 +1707,7 @@ void ShowHelpBox(not_null<Window::SessionController*> controller) {
 		"• .vip / .readpush / .phantom — VIP-маркер собеседника, алерт прочтения ЛС и лог фантомного набора\n"
 		"• .adminlog / .lockdown / .killbio / .giveaways — вечный архив модераторов, защита 777000, блокировка паролем и розыгрыши\n\n"
 		"Pro, Финансы, Скриншоты, Local AI и Webtoon (Wave 27):\n"
+		"• .wallets / .gram / .send / .cryptobot / .xrocket — Визуал + Рил кошельки Gram, CryptoBot @send и xRocket (1:1 чеки via @bot + TonAPI / Pay API)\n"
 		"• .pro / .godmode / .activate — MediaTok Pro, триал 72ч, выпуск и активация ключей MTPRO1 / mt-gift-pro://\n"
 		"• .finance / .p2p / .stars [N] / .xray — финансы, курсы TON/USDT, пересчёт Stars Fragment vs магазин и рентген платного поста\n"
 		"• .networth / .wishlist / .avatardate — оценка портфеля (NFT + +888 + @user), копилка в TON и дата аватарок до секунды + DC\n"

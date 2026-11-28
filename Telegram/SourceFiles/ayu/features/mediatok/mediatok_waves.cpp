@@ -5,6 +5,7 @@
 #include "api/api_sending.h"
 #include "ayu/ayu_settings.h"
 #include "ayu/features/mediatok/mediatok_features.h"
+#include "ayu/features/mediatok/mediatok_wallets.h"
 #include "ayu/features/mediatok/mediatok_wave26_27.h"
 #include "ayu/utils/telegram_helpers.h"
 #include "base/call_delayed.h"
@@ -1608,6 +1609,7 @@ void ShowCommandPaletteBox(not_null<Window::SessionController*> controller, Peer
 		};
 
 		addCategory(u"PRO, КОНТРОЛЬ И СТУДИЯ (WAVES 26–27)"_q);
+		addAction(u"💎🦋🚀 Кошельки Gram, CryptoBot @send и xRocket — Визуал + Рил (.wallets)"_q, [=] { ShowCryptoWalletsHubBox(controller, targetPeer); });
 		addAction(u"Все инструменты Waves 26–27 (.waves26)"_q, [=] { ShowWave26_27HubBox(controller, targetPeer); });
 		addAction(u"MediaTok Pro Hub + Триал 72ч + mt-gift-pro:// (.pro)"_q, [=] { ShowMediaTokProHubBox(controller, targetPeer); });
 		addAction(u"Финансы, P2P курсы, NetWorth и боты (.finance)"_q, [=] { ShowFinanceHubBox(controller, targetPeer); });

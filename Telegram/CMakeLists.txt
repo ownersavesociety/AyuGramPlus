@@ -259,6 +259,8 @@ set(ayugram_files
         ayu/features/mediatok/mediatok_features.h
         ayu/features/mediatok/mediatok_waves.cpp
         ayu/features/mediatok/mediatok_waves.h
+        ayu/features/mediatok/mediatok_wallets.cpp
+        ayu/features/mediatok/mediatok_wallets.h
         ayu/features/mediatok/mediatok_wave26_27.cpp
         ayu/features/mediatok/mediatok_wave26_27.h
         ayu/features/mediatok/mediatok_fonts.cpp

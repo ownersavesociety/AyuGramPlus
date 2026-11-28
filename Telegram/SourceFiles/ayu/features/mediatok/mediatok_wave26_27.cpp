@@ -8,6 +8,7 @@
 #include "api/api_text_entities.h"
 #include "ayu/ayu_settings.h"
 #include "ayu/features/mediatok/mediatok_features.h"
+#include "ayu/features/mediatok/mediatok_wallets.h"
 #include "ayu/features/mediatok/mediatok_waves.h"
 #include "ayu/ui/boxes/edit_mark_box.h"
 #include "ayu/utils/telegram_helpers.h"
@@ -103,6 +104,7 @@
 #include <QtNetwork/QNetworkAccessManager>
 #include <QtNetwork/QNetworkReply>
 #include <QtNetwork/QNetworkRequest>
+#include <QtWidgets/QFrame>
 #include <QtWidgets/QHBoxLayout>
 #include <QtWidgets/QLabel>
 #include <QtWidgets/QPushButton>
@@ -1494,6 +1496,9 @@ void ShowFinanceHubBox(
 			});
 		};
 
+		addNav(u"💎🦋🚀 Кошельки Gram, CryptoBot @send и xRocket (Визуал + Рил) (.wallets)"_q, [=](not_null<Window::SessionController*> c) {
+			ShowCryptoWalletsHubBox(c, c->session().data().peerLoaded(targetPeerId));
+		});
 		addNav(u"Живые курсы TON / USDT / Stars (.p2p)"_q, [](not_null<Window::SessionController*> c) {
 			ShowP2PRatesBox(c);
 		});
@@ -1525,7 +1530,7 @@ void ShowProfileNetWorthBox(
 		PeerData *peer) {
 	const auto target = peer
 		? not_null<PeerData*>(peer)
-		: not_null<PeerData*>(controller->session().user());
+		: not_null<PeerData*>(controller->session().user().get());
 	const auto weakCtrl = base::make_weak(controller);
 	const auto weakSession = base::make_weak(&controller->session());
 	const auto targetId = target->id;
@@ -1911,16 +1916,7 @@ void RunTypewriterMessage(
 
 	using SendFlag = MTPmessages_SendMessage::Flag;
 	auto sendFlags = MTPmessages_SendMessage::Flags(0);
-	MTPInputReplyTo replyHeader = MTP_inputReplyToMessage(
-		MTP_flags(0),
-		MTP_int(0),
-		MTPint(),
-		MTPInputPeer(),
-		MTPstring(),
-		MTPVector<MTPMessageEntity>(),
-		MTPint(),
-		MTPint(),
-		MTPbytes());
+	MTPInputReplyTo replyHeader = MTPInputReplyTo();
 	if (templateMsg.action.replyTo.messageId) {
 		sendFlags |= SendFlag::f_reply_to;
 		replyHeader = MTP_inputReplyToMessage(
@@ -1931,6 +1927,7 @@ void RunTypewriterMessage(
 			MTPstring(),
 			MTPVector<MTPMessageEntity>(),
 			MTPint(),
+			MTPInputPeer(),
 			MTPint(),
 			MTPbytes());
 	}
@@ -2035,16 +2032,7 @@ void SendHideTagToResolvedUser(
 	if (silent) {
 		flags |= SendFlag::f_silent;
 	}
-	MTPInputReplyTo replyHeader = MTP_inputReplyToMessage(
-		MTP_flags(0),
-		MTP_int(0),
-		MTPint(),
-		MTPInputPeer(),
-		MTPstring(),
-		MTPVector<MTPMessageEntity>(),
-		MTPint(),
-		MTPint(),
-		MTPbytes());
+	MTPInputReplyTo replyHeader = MTPInputReplyTo();
 	if (replyMsgId) {
 		flags |= SendFlag::f_reply_to;
 		replyHeader = MTP_inputReplyToMessage(
@@ -2055,6 +2043,7 @@ void SendHideTagToResolvedUser(
 			MTPstring(),
 			MTPVector<MTPMessageEntity>(),
 			MTPint(),
+			MTPInputPeer(),
 			MTPint(),
 			MTPbytes());
 	}
@@ -2411,6 +2400,8 @@ void RunEditLastOwnMessage(
 		MTP_int(0),
 		MTP_int(0),
 		MTP_int(5),
+		MTP_int(0),
+		MTP_int(0),
 		MTP_long(0)
 	)).done([=](const MTPmessages_Messages &res) {
 		const auto s = weakSession.get();
@@ -2973,7 +2964,7 @@ void ShowCleanDeletedAccountsBox(not_null<Window::SessionController*> controller
 	const auto scanList = [&](not_null<Dialogs::IndexedList*> list) {
 		for (const auto &row : list->all()) {
 			if (const auto h = row->history()) {
-				if (const auto u = h->peer->asUser(); u && u->isDeleted()) {
+				if (const auto u = h->peer->asUser(); u && u->isInaccessible()) {
 					if (seen.insert(u->id.value).second) {
 						candidates->push_back({
 							u->id,
@@ -3375,7 +3366,7 @@ void ShowAvatarDatesBox(
 		PeerData *peer) {
 	const auto target = peer
 		? not_null<PeerData*>(peer)
-		: not_null<PeerData*>(controller->session().user());
+		: not_null<PeerData*>(controller->session().user().get());
 	const auto weakCtrl = base::make_weak(controller);
 	const auto weakSession = base::make_weak(&controller->session());
 	const auto targetName = target->name();
@@ -3491,6 +3482,8 @@ void ShowAvatarDatesBox(
 		MTP_int(0),
 		MTP_int(0),
 		MTP_int(50),
+		MTP_int(0),
+		MTP_int(0),
 		MTP_long(0)
 	)).done([=](const MTPmessages_Messages &res) {
 		QStringList lines = currentLines;
@@ -3931,7 +3924,7 @@ void ShowScreenshotPrivacyStudioBox(
 
 	const auto weakCtrl = base::make_weak(controller);
 	FileDialog::GetOpenPath(
-		controller->window().widget().get(),
+		nullptr,
 		u"Выберите скриншот или фото"_q,
 		FileDialog::ImagesFilter(),
 		[=](FileDialog::OpenResult &&res) {
@@ -4525,7 +4518,7 @@ void ShowWebtoonReaderBox(
 		HistoryItem *startItem) {
 	const auto targetPeer = peer
 		? not_null<PeerData*>(peer)
-		: (startItem ? startItem->history()->peer : not_null<PeerData*>(controller->session().user()));
+		: (startItem ? startItem->history()->peer : not_null<PeerData*>(controller->session().user().get()));
 	const auto history = targetPeer->owner().history(targetPeer);
 	const auto weakCtrl = base::make_weak(controller);
 	const auto weakSession = base::make_weak(&controller->session());
@@ -4665,6 +4658,8 @@ void ShowWebtoonReaderBox(
 		MTP_int(0),
 		MTP_int(0),
 		MTP_int(50),
+		MTP_int(0),
+		MTP_int(0),
 		MTP_long(0)
 	)).done([=](const MTPmessages_Messages &res) {
 		const auto s = weakSession.get();
@@ -4791,9 +4786,7 @@ void ShowUiVisualTweaksBox(not_null<Window::SessionController*> controller) {
 			next.insert(u"bubbleLinkHex"_q, linkHexField->getLastText().trimmed());
 			SaveWave26Config(next);
 			Ui::SetAppliedBubbleRadius(AyuSettings::getInstance().messageBubbleRadius());
-			Window::Theme::Background()->notify(
-				Window::Theme::BackgroundUpdate(Window::Theme::BackgroundUpdate::Type::ApplyingTheme, true),
-				true);
+			Window::Theme::Background()->appliedEditedPalette();
 			if (const auto c = weakCtrl.get()) {
 				c->showToast(u"Визуальные настройки чата применены"_q);
 			}
@@ -4831,6 +4824,10 @@ void ShowWave26_27HubBox(
 		};
 
 		addCat(u"ПОДПИСКА PRO, ПОДАРКИ И ФИНАНСЫ"_q);
+		addBtn(u"💎🦋🚀 Мульти-хаб кошельков: Gram, CryptoBot @send, xRocket (.wallets)"_q, [](auto c, auto p) { ShowCryptoWalletsHubBox(c, p); });
+		addBtn(u"💎 Кошелёк Gram @gram — Визуал + Рил (.gram)"_q, [](auto c, auto p) { ShowCryptoWalletSuiteBox(c, p, CryptoWalletProvider::Gram); });
+		addBtn(u"🦋 CryptoBot @send — Визуал + Рил (.send)"_q, [](auto c, auto p) { ShowCryptoWalletSuiteBox(c, p, CryptoWalletProvider::CryptoBot); });
+		addBtn(u"🚀 xRocket @xrocket — Визуал + Рил (.xrocket)"_q, [](auto c, auto p) { ShowCryptoWalletSuiteBox(c, p, CryptoWalletProvider::XRocket); });
 		addBtn(u"MediaTok Pro Hub + Триал 72ч + Подарки mt-gift-pro:// (.pro)"_q, [](auto c, auto p) { ShowMediaTokProHubBox(c, p); });
 		addBtn(u"Owner God-Mode Panel — Выпуск Ed25519 ключей (.godmode)"_q, [](auto c, auto p) { ShowOwnerGodModeBox(c, p); });
 		addBtn(u"Финансы и проверка ID ботов @send/@xrocket/@tribute (.finance)"_q, [](auto c, auto p) { ShowFinanceHubBox(c, p); });
@@ -4934,6 +4931,9 @@ bool HandleWave26_27OutgoingText(
 	const auto cmd = (firstSpace < 0 ? trimmed : trimmed.left(firstSpace)).toLower();
 	const auto rest = (firstSpace < 0 ? QString() : trimmed.mid(firstSpace).trimmed());
 
+	if (HandleCryptoWalletOutgoingCommand(controller, message, cmd, rest)) {
+		return true;
+	}
 	if (cmd == u".waves26"_q || cmd == u".waves27"_q || cmd == u".w26"_q || cmd == u".w27"_q) {
 		ShowWave26_27HubBox(controller, peer);
 		return true;

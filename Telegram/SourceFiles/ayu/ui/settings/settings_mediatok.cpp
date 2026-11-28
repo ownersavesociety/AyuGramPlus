@@ -5,6 +5,7 @@
 #include "ayu/features/mediatok/mediatok_features.h"
 #include "ayu/features/mediatok/mediatok_fonts.h"
 #include "ayu/features/mediatok/mediatok_langs.h"
+#include "ayu/features/mediatok/mediatok_wallets.h"
 #include "ayu/features/mediatok/mediatok_wave26_27.h"
 #include "ayu/features/mediatok/mediatok_waves.h"
 #include "ayu/ui/boxes/edit_mark_box.h"
@@ -431,6 +432,17 @@ void BuildCleanupSection(SectionBuilder &builder) {
 		.onClick = [=] {
 			if (controller) {
 				MediaTok::ShowAfkConfigBox(controller);
+			}
+		},
+	});
+
+	builder.addButton({
+		.id = u"mediatok/cryptoWalletsHub"_q,
+		.title = rpl::single(u"💎🦋🚀 Кошельки Gram, CryptoBot @send и xRocket — Визуал + Рил (.wallets)"_q),
+		.icon = { &st::menuIconShop },
+		.onClick = [=] {
+			if (controller) {
+				MediaTok::ShowCryptoWalletsHubBox(controller);
 			}
 		},
 	});

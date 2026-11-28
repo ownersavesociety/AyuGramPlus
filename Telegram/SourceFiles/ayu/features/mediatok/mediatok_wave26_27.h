@@ -4,6 +4,7 @@
 #include "api/api_common.h"
 #include "base/basic_types.h"
 #include "data/data_types.h"
+#include "scheme.h"
 
 #include <QtGui/QColor>
 #include <QtCore/QString>
@@ -13,8 +14,6 @@
 
 class History;
 class HistoryItem;
-class MTPDchatInvite;
-class MTPSendMessageAction;
 class PeerData;
 class UserData;
 
