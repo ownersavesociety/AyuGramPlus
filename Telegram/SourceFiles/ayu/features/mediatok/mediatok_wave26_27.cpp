@@ -321,7 +321,7 @@ bool SendQImageToHistory(
 		return false;
 	}
 	if (!caption.trimmed().isEmpty()) {
-		list.files.front().caption = TextWithEntities{ caption.trimmed() };
+		list.files.front().caption.text = caption.trimmed();
 	}
 	auto action = Api::SendAction(history);
 	action.clearDraft = false;
@@ -2582,7 +2582,7 @@ void ProcessLiveMirrorIncoming(not_null<HistoryItem*> item) {
 							s->user()->isPremium());
 						if (list.error == Ui::PreparedList::Error::None && !list.files.empty()) {
 							if (!text.trimmed().isEmpty()) {
-								list.files.front().caption = TextWithEntities{ text.trimmed() };
+								list.files.front().caption.text = text.trimmed();
 							}
 							auto action = Api::SendAction(dest->owner().history(dest));
 							action.clearDraft = false;
