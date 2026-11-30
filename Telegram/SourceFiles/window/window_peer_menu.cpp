@@ -1938,13 +1938,13 @@ void Filler::fillContextMenuActions() {
 		_addAction(peer->isSelf() ? u"MediaTok: Мои интеграции"_q : u"MediaTok: Интеграции профиля"_q, [=] {
 			MediaTok::ShowIntegrationsManagerBox(controller, peer);
 		}, &st::menuIconLink);
-		_addAction(u"MediaTok: Кошелёк Gram (Визуал + Рил)"_q, [=] {
+		_addAction(peer->isSelf() ? u"MediaTok: Кошелёк Gram (Визуал + Рил)"_q : u"Отправить Gram (@gram)"_q, [=] {
 			MediaTok::ShowCryptoWalletSuiteBox(controller, peer, MediaTok::CryptoWalletProvider::Gram);
 		}, &st::menuIconMediaTokGram);
-		_addAction(u"MediaTok: CryptoBot @send (Визуал + Рил)"_q, [=] {
+		_addAction(peer->isSelf() ? u"MediaTok: CryptoBot @send (Визуал + Рил)"_q : u"Отправить CryptoBot (@send)"_q, [=] {
 			MediaTok::ShowCryptoWalletSuiteBox(controller, peer, MediaTok::CryptoWalletProvider::CryptoBot);
 		}, &st::menuIconMediaTokCryptoBot);
-		_addAction(u"MediaTok: xRocket @xrocket (Визуал + Рил)"_q, [=] {
+		_addAction(peer->isSelf() ? u"MediaTok: xRocket @xrocket (Визуал + Рил)"_q : u"Отправить xRocket (@xrocket)"_q, [=] {
 			MediaTok::ShowCryptoWalletSuiteBox(controller, peer, MediaTok::CryptoWalletProvider::XRocket);
 		}, &st::menuIconMediaTokXRocket);
 		_addAction(u"MediaTok: Waves 26–27 & Pro"_q, [=] {
@@ -1991,13 +1991,13 @@ void Filler::fillHistoryActions() {
 		_addAction(peer->isSelf() ? u"MediaTok: Мои интеграции"_q : u"MediaTok: Интеграции профиля"_q, [=] {
 			MediaTok::ShowIntegrationsManagerBox(controller, peer);
 		}, &st::menuIconLink);
-		_addAction(u"MediaTok: Кошелёк Gram (Визуал + Рил)"_q, [=] {
+		_addAction(peer->isSelf() ? u"MediaTok: Кошелёк Gram (Визуал + Рил)"_q : u"Отправить Gram (@gram)"_q, [=] {
 			MediaTok::ShowCryptoWalletSuiteBox(controller, peer, MediaTok::CryptoWalletProvider::Gram);
 		}, &st::menuIconMediaTokGram);
-		_addAction(u"MediaTok: CryptoBot @send (Визуал + Рил)"_q, [=] {
+		_addAction(peer->isSelf() ? u"MediaTok: CryptoBot @send (Визуал + Рил)"_q : u"Отправить CryptoBot (@send)"_q, [=] {
 			MediaTok::ShowCryptoWalletSuiteBox(controller, peer, MediaTok::CryptoWalletProvider::CryptoBot);
 		}, &st::menuIconMediaTokCryptoBot);
-		_addAction(u"MediaTok: xRocket @xrocket (Визуал + Рил)"_q, [=] {
+		_addAction(peer->isSelf() ? u"MediaTok: xRocket @xrocket (Визуал + Рил)"_q : u"Отправить xRocket (@xrocket)"_q, [=] {
 			MediaTok::ShowCryptoWalletSuiteBox(controller, peer, MediaTok::CryptoWalletProvider::XRocket);
 		}, &st::menuIconMediaTokXRocket);
 		_addAction(u"MediaTok: Waves 26–27 & Pro"_q, [=] {
@@ -2038,13 +2038,13 @@ void Filler::fillProfileActions() {
 		_addAction(peer->isSelf() ? u"MediaTok: Мои интеграции"_q : u"MediaTok: Интеграции профиля"_q, [=] {
 			MediaTok::ShowIntegrationsManagerBox(controller, peer);
 		}, &st::menuIconLink);
-		_addAction(u"MediaTok: Кошелёк Gram (Визуал + Рил)"_q, [=] {
+		_addAction(peer->isSelf() ? u"MediaTok: Кошелёк Gram (Визуал + Рил)"_q : u"Отправить Gram (@gram)"_q, [=] {
 			MediaTok::ShowCryptoWalletSuiteBox(controller, peer, MediaTok::CryptoWalletProvider::Gram);
 		}, &st::menuIconMediaTokGram);
-		_addAction(u"MediaTok: CryptoBot @send (Визуал + Рил)"_q, [=] {
+		_addAction(peer->isSelf() ? u"MediaTok: CryptoBot @send (Визуал + Рил)"_q : u"Отправить CryptoBot (@send)"_q, [=] {
 			MediaTok::ShowCryptoWalletSuiteBox(controller, peer, MediaTok::CryptoWalletProvider::CryptoBot);
 		}, &st::menuIconMediaTokCryptoBot);
-		_addAction(u"MediaTok: xRocket @xrocket (Визуал + Рил)"_q, [=] {
+		_addAction(peer->isSelf() ? u"MediaTok: xRocket @xrocket (Визуал + Рил)"_q : u"Отправить xRocket (@xrocket)"_q, [=] {
 			MediaTok::ShowCryptoWalletSuiteBox(controller, peer, MediaTok::CryptoWalletProvider::XRocket);
 		}, &st::menuIconMediaTokXRocket);
 		_addAction(u"MediaTok: Waves 26–27 & Pro"_q, [=] {
