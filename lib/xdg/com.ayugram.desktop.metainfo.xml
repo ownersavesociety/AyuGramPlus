@@ -14,12 +14,12 @@
     </categories>
     <update_contact>dev@mediatok.local</update_contact>
     <developer_name>MediaTok</developer_name>
-    <url type="homepage">https://github.com/ownersavesociety/AyuGramPlus</url>
-    <url type="faq">https://github.com/ownersavesociety/AyuGramPlus</url>
-    <url type="bugtracker">https://github.com/ownersavesociety/AyuGramPlus/issues</url>
-    <url type="translate">https://github.com/ownersavesociety/AyuGramPlus</url>
-    <url type="vcs-browser">https://github.com/ownersavesociety/AyuGramPlus</url>
-    <url type="contribute">https://github.com/ownersavesociety/AyuGramPlus/blob/dev/.github/CONTRIBUTING.md</url>
+    <url type="homepage">https://github.com/ownersavesociety/MediaTok-Windows</url>
+    <url type="faq">https://github.com/ownersavesociety/MediaTok-Windows</url>
+    <url type="bugtracker">https://github.com/ownersavesociety/MediaTok-Windows/issues</url>
+    <url type="translate">https://github.com/ownersavesociety/MediaTok-Windows</url>
+    <url type="vcs-browser">https://github.com/ownersavesociety/MediaTok-Windows</url>
+    <url type="contribute">https://github.com/ownersavesociety/MediaTok-Windows/blob/dev/.github/CONTRIBUTING.md</url>
     <screenshots>
       <screenshot type="default">
         <image>https://raw.githubusercontent.com/telegramdesktop/tdesktop/dev/docs/assets/preview.png</image>

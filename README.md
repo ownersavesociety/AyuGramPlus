@@ -14,7 +14,7 @@ MediaTok is not affiliated with Telegram.
 
 ## Releases
 
-Prebuilt Windows x64 Release packages (`MediaTok-win64-Release.zip`) are published automatically in [GitHub Releases](https://github.com/ownersavesociety/AyuGramPlus/releases/latest).
+Prebuilt Windows x64 Release packages (`MediaTok-win64-Release.zip`) are published automatically in [GitHub Releases](https://github.com/ownersavesociety/MediaTok-Windows/releases/latest).
 
 ## License
 

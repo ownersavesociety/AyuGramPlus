@@ -45,11 +45,11 @@ rpl::producer<TextWithEntities> Text() {
 		lt_gpl_link,
 		rpl::single(Ui::Text::Link(
 			"GNU GPL",
-			"https://github.com/ownersavesociety/AyuGramPlus/blob/dev/LICENSE")),
+			"https://github.com/ownersavesociety/MediaTok-Windows/blob/dev/LICENSE")),
 		lt_github_link,
 		rpl::single(Ui::Text::Link(
 			"GitHub",
-			"https://github.com/ownersavesociety/AyuGramPlus")),
+			"https://github.com/ownersavesociety/MediaTok-Windows")),
 		tr::marked);
 }
 
@@ -95,7 +95,7 @@ void AboutBox(not_null<Ui::GenericBox*> box, Window::SessionController* controll
 		[box]
 		{
 			box->closeBox();
-			File::OpenUrl(u"https://github.com/ownersavesociety/AyuGramPlus"_q);
+			File::OpenUrl(u"https://github.com/ownersavesociety/MediaTok-Windows"_q);
 		});
 
 	box->setWidth(st::aboutWidth);

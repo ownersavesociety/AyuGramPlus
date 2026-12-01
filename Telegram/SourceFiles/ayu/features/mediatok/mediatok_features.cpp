@@ -4807,7 +4807,7 @@ void CheckForUpdates(
 
 	const auto weak = base::make_weak(controller);
 	QNetworkRequest req((QUrl(
-		u"https://api.github.com/repos/ownersavesociety/AyuGramPlus/releases/latest"_q)));
+		u"https://api.github.com/repos/ownersavesociety/MediaTok-Windows/releases/latest"_q)));
 	req.setAttribute(
 		QNetworkRequest::RedirectPolicyAttribute,
 		QNetworkRequest::NoLessSafeRedirectPolicy);
@@ -4994,7 +4994,7 @@ void ShowUpdateCenterBox(not_null<Window::SessionController*> controller) {
 		box->addLeftButton(rpl::single(u"Закрыть"_q), [=] { box->closeBox(); });
 
 		QNetworkRequest req((QUrl(
-			u"https://api.github.com/repos/ownersavesociety/AyuGramPlus/releases/latest"_q)));
+			u"https://api.github.com/repos/ownersavesociety/MediaTok-Windows/releases/latest"_q)));
 		req.setAttribute(
 			QNetworkRequest::RedirectPolicyAttribute,
 			QNetworkRequest::NoLessSafeRedirectPolicy);
