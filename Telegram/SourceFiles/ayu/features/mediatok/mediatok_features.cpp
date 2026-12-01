@@ -4723,11 +4723,56 @@ bool AutoUpdateEnabled() {
 		: true;
 }
 
+bool SilentAutoUpdateEnabled() {
+	QFile f(UpdaterConfigPath());
+	if (!f.open(QIODevice::ReadOnly)) {
+		return true;
+	}
+	const auto doc = QJsonDocument::fromJson(f.readAll());
+	if (!doc.isObject()) {
+		return true;
+	}
+	const auto obj = doc.object();
+	return obj.contains(u"silentAutoUpdate"_q)
+		? obj.value(u"silentAutoUpdate"_q).toBool(true)
+		: true;
+}
+
 void SetAutoUpdateEnabled(bool enabled) {
 	const auto path = UpdaterConfigPath();
 	QDir().mkpath(QFileInfo(path).absolutePath());
 	QJsonObject obj;
+	{
+		QFile rf(path);
+		if (rf.open(QIODevice::ReadOnly)) {
+			const auto doc = QJsonDocument::fromJson(rf.readAll());
+			if (doc.isObject()) {
+				obj = doc.object();
+			}
+		}
+	}
 	obj.insert(u"autoUpdate"_q, enabled);
+	QFile f(path);
+	if (f.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+		f.write(QJsonDocument(obj).toJson(QJsonDocument::Compact));
+		f.close();
+	}
+}
+
+void SetSilentAutoUpdateEnabled(bool enabled) {
+	const auto path = UpdaterConfigPath();
+	QDir().mkpath(QFileInfo(path).absolutePath());
+	QJsonObject obj;
+	{
+		QFile rf(path);
+		if (rf.open(QIODevice::ReadOnly)) {
+			const auto doc = QJsonDocument::fromJson(rf.readAll());
+			if (doc.isObject()) {
+				obj = doc.object();
+			}
+		}
+	}
+	obj.insert(u"silentAutoUpdate"_q, enabled);
 	QFile f(path);
 	if (f.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
 		f.write(QJsonDocument(obj).toJson(QJsonDocument::Compact));
@@ -4842,6 +4887,14 @@ void CheckForUpdates(
 					u"MediaTok Windows: у вас актуальная сборка (win-release-%1)"_q
 						.arg(localBuild));
 			}
+			return;
+		}
+
+		if (silentIfUpToDate && SilentAutoUpdateEnabled()) {
+			strong->showToast(
+				u"MediaTok: найдена новая сборка %1 — обновляю автоматически..."_q
+					.arg(tag));
+			StartWindowsSelfUpdateDownload(strong, tag, downloadUrl, expectedSha);
 			return;
 		}
 

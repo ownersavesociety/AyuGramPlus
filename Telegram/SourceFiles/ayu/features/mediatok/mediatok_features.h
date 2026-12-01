@@ -135,6 +135,8 @@ void DecodeIncomingPremiumEmojis(TextWithEntities &text);
 [[nodiscard]] int CurrentWindowsBuildNumber();
 [[nodiscard]] bool AutoUpdateEnabled();
 void SetAutoUpdateEnabled(bool enabled);
+[[nodiscard]] bool SilentAutoUpdateEnabled();
+void SetSilentAutoUpdateEnabled(bool enabled);
 void ScheduleStartupUpdateCheck(
 	not_null<Window::SessionController*> controller);
 void CheckForUpdates(

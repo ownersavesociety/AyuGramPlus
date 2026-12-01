@@ -599,6 +599,25 @@ void BuildAutoUpdateSection(SectionBuilder &builder) {
 	});
 
 	builder.addButton({
+		.id = u"mediatok/silentAutoUpdateToggle"_q,
+		.title = rpl::single(u"Тихая автообнова (ставить само без вопроса)"_q),
+		.icon = { &st::menuIconRestore },
+		.label = autoRefresh->events_starting_with({}) | rpl::map([] {
+			return MediaTok::SilentAutoUpdateEnabled() ? u"Вкл"_q : u"Выкл"_q;
+		}),
+		.onClick = [=] {
+			const bool next = !MediaTok::SilentAutoUpdateEnabled();
+			MediaTok::SetSilentAutoUpdateEnabled(next);
+			autoRefresh->fire({});
+			if (controller) {
+				controller->showToast(next
+					? u"MediaTok: тихая автообнова включена (обновится само при запуске)"_q
+					: u"MediaTok: перед обновлением будет спрашивать подтверждение"_q);
+			}
+		},
+	});
+
+	builder.addButton({
 		.id = u"mediatok/checkWinUpdate"_q,
 		.title = rpl::single(u"Проверить и установить обновление Windows"_q),
 		.icon = { &st::menuIconPremium },
