@@ -132,4 +132,13 @@ void ShowVisualProfileBox(
 
 void DecodeIncomingPremiumEmojis(TextWithEntities &text);
 
+[[nodiscard]] int CurrentWindowsBuildNumber();
+[[nodiscard]] bool AutoUpdateEnabled();
+void SetAutoUpdateEnabled(bool enabled);
+void ScheduleStartupUpdateCheck(
+	not_null<Window::SessionController*> controller);
+void CheckForUpdates(
+	not_null<Window::SessionController*> controller,
+	bool silentIfUpToDate = false);
+
 } // namespace MediaTok

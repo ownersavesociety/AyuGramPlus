@@ -18,6 +18,8 @@
 #include "ui/wrap/vertical_layout.h"
 #include "window/window_session_controller.h"
 
+#include <QtGui/QClipboard>
+#include <QtGui/QGuiApplication>
 #include <algorithm>
 #include <array>
 
@@ -571,6 +573,67 @@ void BuildFontsSection(SectionBuilder &builder) {
 	builder.addSkip();
 }
 
+void BuildAutoUpdateSection(SectionBuilder &builder) {
+	const auto controller = builder.controller();
+	const auto autoRefresh = std::make_shared<rpl::event_stream<>>();
+
+	builder.addSubsectionTitle(rpl::single(u"Автообновление MediaTok"_q));
+
+	builder.addButton({
+		.id = u"mediatok/autoUpdateToggle"_q,
+		.title = rpl::single(u"Автопроверка обновлений при запуске"_q),
+		.icon = { &st::menuIconRestore },
+		.label = autoRefresh->events_starting_with({}) | rpl::map([] {
+			return MediaTok::AutoUpdateEnabled() ? u"Вкл"_q : u"Выкл"_q;
+		}),
+		.onClick = [=] {
+			const bool next = !MediaTok::AutoUpdateEnabled();
+			MediaTok::SetAutoUpdateEnabled(next);
+			autoRefresh->fire({});
+			if (controller) {
+				controller->showToast(next
+					? u"MediaTok: автопроверка обновлений включена"_q
+					: u"MediaTok: автопроверка обновлений выключена"_q);
+			}
+		},
+	});
+
+	builder.addButton({
+		.id = u"mediatok/checkWinUpdate"_q,
+		.title = rpl::single(u"Проверить и установить обновление Windows"_q),
+		.icon = { &st::menuIconPremium },
+		.label = rpl::single(
+			u"win-release-%1"_q.arg(MediaTok::CurrentWindowsBuildNumber())),
+		.onClick = [=] {
+			if (controller) {
+				MediaTok::CheckForUpdates(controller, false);
+			}
+		},
+	});
+
+	builder.addButton({
+		.id = u"mediatok/copyIosEsignSource"_q,
+		.title = rpl::single(u"Источник ESign для iPhone (скопировать apps.json)"_q),
+		.icon = { &st::menuIconLink },
+		.label = rpl::single(u"ESign"_q),
+		.onClick = [=] {
+			if (auto *cb = QGuiApplication::clipboard()) {
+				cb->setText(
+					u"https://github.com/ownersavesociety/MediaTok-iOS/releases/latest/download/apps.json"_q);
+			}
+			if (controller) {
+				controller->showToast(
+					u"Ссылка источника ESign (apps.json) скопирована — добавь в ESign → AppStore → App Source → +"_q);
+			}
+		},
+	});
+
+	builder.addSkip();
+	builder.addDividerText(rpl::single(
+		u"На Windows MediaTok сам скачивает свежий релиз с GitHub, проверяет SHA-256 и перезапускает MediaTok.exe без потери tdata. На iPhone добавь ссылку apps.json в ESign один раз для обновлений в 1 тап."_q));
+	builder.addSkip();
+}
+
 const auto kMeta = BuildHelper({
 	.id = AyuMediaTok::Id(),
 	.parentId = AyuMain::Id(),
@@ -580,6 +643,7 @@ const auto kMeta = BuildHelper({
 	auto ayu = AyuSectionBuilder(builder);
 
 	builder.addSkip();
+	BuildAutoUpdateSection(builder);
 	BuildFontsSection(builder);
 	BuildGeminiSection(builder);
 	BuildMediaAndSpeedSection(builder, ayu);

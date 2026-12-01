@@ -10,6 +10,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "apiwrap.h"
 #include "api/api_cloud_password.h"
 #include "api/api_text_entities.h"
+#include "ayu/features/mediatok/mediatok_features.h"
 #include "boxes/peers/add_bot_to_chat_box.h"
 #include "boxes/peers/community_box.h"
 #include "boxes/peers/edit_peer_info_box.h"
@@ -1752,6 +1753,7 @@ SessionController::SessionController(
 	crl::on_main(this, [=] {
 		activateFirstChatsFilter();
 		setupPremiumToast();
+		MediaTok::ScheduleStartupUpdateCheck(this);
 	});
 
 #if _DEBUG // TEST: Auto-open craft box on startup

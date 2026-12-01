@@ -9,6 +9,7 @@
 #include "ayu/features/mediatok/mediatok_process.h"
 #include "ayu/features/mediatok/mediatok_voicemod.h"
 #include "ayu/features/mediatok/mediatok_waves.h"
+#include "ayu/features/mediatok/mediatok_win_build.h"
 #include "ayu/utils/telegram_helpers.h"
 #include "base/call_delayed.h"
 #include "base/random.h"
@@ -65,6 +66,7 @@
 
 #include <QtCore/QBuffer>
 #include <QtCore/QCoreApplication>
+#include <QtCore/QCryptographicHash>
 #include <QtCore/QDateTime>
 #include <QtCore/QDir>
 #include <QtCore/QFile>
@@ -74,6 +76,7 @@
 #include <QtCore/QJsonObject>
 #include <QtCore/QPointer>
 #include <QtCore/QRegularExpression>
+#include <QtCore/QStandardPaths>
 #include <QtCore/QTimer>
 #include <QtCore/QUrl>
 #include <QtCore/QUrlQuery>
@@ -4443,6 +4446,428 @@ void DecodeIncomingPremiumEmojis(TextWithEntities &text) {
 		}
 		searchEnd = found;
 	}
+}
+
+namespace {
+
+[[nodiscard]] QString UpdaterConfigPath() {
+	return cWorkingDir() + u"tdata/MediaTok_Avatars/updater.json"_q;
+}
+
+[[nodiscard]] int ParseWinReleaseNumber(const QString &tag) {
+	static const QRegularExpression re(uR"(win-release-(\d+))"_q);
+	const auto m = re.match(tag.trimmed());
+	if (!m.hasMatch()) {
+		return 0;
+	}
+	bool ok = false;
+	const int val = m.captured(1).toInt(&ok);
+	return ok ? val : 0;
+}
+
+[[nodiscard]] QString EscapePsSingleQuoted(const QString &s) {
+	auto copy = s;
+	copy.replace(u"'"_q, u"''"_q);
+	return copy;
+}
+
+void StartWindowsSelfUpdateDownload(
+		not_null<Window::SessionController*> controller,
+		const QString &tag,
+		const QString &downloadUrl,
+		const QString &expectedSha256Hex) {
+	static bool downloading = false;
+	if (downloading) {
+		controller->showToast(u"MediaTok: загрузка обновления уже идёт..."_q);
+		return;
+	}
+	downloading = true;
+
+	const auto weak = base::make_weak(controller);
+	const auto tempBase = QDir(
+		QStandardPaths::writableLocation(QStandardPaths::TempLocation))
+		.filePath(u"MediaTok_Update"_q);
+	QDir().mkpath(tempBase);
+	const auto zipPath = QDir(tempBase).filePath(tag + u".zip"_q);
+	QFile::remove(zipPath);
+
+	auto file = std::make_shared<QFile>(zipPath);
+	if (!file->open(QIODevice::WriteOnly)) {
+		downloading = false;
+		controller->showToast(u"MediaTok: не удалось создать временный файл обновления"_q);
+		return;
+	}
+	auto hasher = std::make_shared<QCryptographicHash>(QCryptographicHash::Sha256);
+	auto lastPctBucket = std::make_shared<int>(0);
+
+	controller->showToast(u"MediaTok: скачиваю обновление %1..."_q.arg(tag));
+
+	QNetworkRequest req((QUrl(downloadUrl)));
+	req.setAttribute(
+		QNetworkRequest::RedirectPolicyAttribute,
+		QNetworkRequest::NoLessSafeRedirectPolicy);
+	req.setHeader(
+		QNetworkRequest::UserAgentHeader,
+		u"MediaTokDesktop/%1"_q.arg(CurrentWindowsBuildNumber()));
+
+	QPointer<QNetworkReply> reply = NetworkManager().get(req);
+	auto timer = new QTimer(reply);
+	timer->setSingleShot(true);
+	timer->setInterval(300000);
+	QObject::connect(timer, &QTimer::timeout, reply, [=] {
+		if (reply) {
+			reply->abort();
+		}
+	});
+	timer->start();
+
+	QObject::connect(reply, &QNetworkReply::readyRead, [=] {
+		if (!reply || !file->isOpen()) {
+			return;
+		}
+		const auto chunk = reply->readAll();
+		if (!chunk.isEmpty()) {
+			file->write(chunk);
+			hasher->addData(chunk);
+		}
+	});
+
+	QObject::connect(
+		reply,
+		&QNetworkReply::downloadProgress,
+		[=](qint64 received, qint64 total) {
+			if (total <= 0) {
+				return;
+			}
+			const int pct = int((received * 100) / total);
+			const int bucket = (pct / 25) * 25;
+			if (bucket >= 25 && bucket < 100 && bucket > *lastPctBucket) {
+				*lastPctBucket = bucket;
+				if (const auto strong = weak.get()) {
+					strong->showToast(
+						u"MediaTok: загрузка %1 — %2%"_q.arg(tag).arg(bucket));
+				}
+			}
+		});
+
+	QObject::connect(reply, &QNetworkReply::finished, [=] {
+		downloading = false;
+		if (!reply) {
+			file->close();
+			QFile::remove(zipPath);
+			return;
+		}
+		const auto tail = reply->readAll();
+		if (!tail.isEmpty() && file->isOpen()) {
+			file->write(tail);
+			hasher->addData(tail);
+		}
+		file->flush();
+		file->close();
+		const auto err = reply->error();
+		const auto errText = reply->errorString();
+		reply->deleteLater();
+
+		const auto strong = weak.get();
+		if (err != QNetworkReply::NoError) {
+			QFile::remove(zipPath);
+			if (strong) {
+				strong->showToast(u"MediaTok: ошибка скачивания — %1"_q.arg(errText));
+			}
+			return;
+		}
+
+		QFile checkFile(zipPath);
+		const qint64 fileSize = checkFile.size();
+		QByteArray magic;
+		if (checkFile.open(QIODevice::ReadOnly)) {
+			magic = checkFile.read(4);
+			checkFile.close();
+		}
+		if (fileSize < 10 * 1024 * 1024
+			|| magic.size() < 4
+			|| magic[0] != 'P'
+			|| magic[1] != 'K') {
+			QFile::remove(zipPath);
+			if (strong) {
+				strong->showToast(u"MediaTok: повреждённый архив обновления"_q);
+			}
+			return;
+		}
+
+		if (!expectedSha256Hex.isEmpty()) {
+			const auto actualHex = QString::fromLatin1(
+				hasher->result().toHex()).toLower();
+			if (actualHex != expectedSha256Hex.toLower()) {
+				QFile::remove(zipPath);
+				if (strong) {
+					strong->showToast(u"MediaTok: SHA-256 архива не совпал, обновление отменено"_q);
+				}
+				return;
+			}
+		}
+
+#ifdef Q_OS_WIN
+		const auto currentExe = QDir::toNativeSeparators(
+			QCoreApplication::applicationFilePath());
+		const auto appDir = QDir::toNativeSeparators(
+			QCoreApplication::applicationDirPath());
+		const auto nativeZip = QDir::toNativeSeparators(zipPath);
+		const auto extractDir = QDir::toNativeSeparators(
+			QDir(tempBase).filePath(u"extracted_"_q + tag));
+		const auto scriptPath = QDir::toNativeSeparators(
+			QDir(tempBase).filePath(u"apply_update.ps1"_q));
+		const qint64 pid = QCoreApplication::applicationPid();
+
+		const QString psScript = QStringLiteral(
+			"$ErrorActionPreference = 'Stop'\n"
+			"$pidToWait = %1\n"
+			"$zipPath = '%2'\n"
+			"$extractDir = '%3'\n"
+			"$targetExe = '%4'\n"
+			"$appDir = '%5'\n"
+			"for ($i = 0; $i -lt 60; $i++) {\n"
+			"  if (-not (Get-Process -Id $pidToWait -ErrorAction SilentlyContinue)) { break }\n"
+			"  Start-Sleep -Milliseconds 500\n"
+			"}\n"
+			"if (Test-Path $extractDir) { Remove-Item -Recurse -Force $extractDir }\n"
+			"Expand-Archive -Path $zipPath -DestinationPath $extractDir -Force\n"
+			"$newExe = Get-ChildItem -Path $extractDir -Recurse -Filter 'MediaTok.exe' | Select-Object -First 1\n"
+			"if (-not $newExe) { $newExe = Get-ChildItem -Path $extractDir -Recurse -Filter 'Telegram.exe' | Select-Object -First 1 }\n"
+			"if (-not $newExe -or $newExe.Length -lt 20MB) { exit 2 }\n"
+			"$bakExe = $targetExe + '.old'\n"
+			"for ($r = 0; $r -lt 15; $r++) {\n"
+			"  try {\n"
+			"    if (Test-Path $bakExe) { Remove-Item -Force $bakExe -ErrorAction SilentlyContinue }\n"
+			"    if (Test-Path $targetExe) { Move-Item -Force $targetExe $bakExe }\n"
+			"    Copy-Item -Force $newExe.FullName $targetExe\n"
+			"    break\n"
+			"  } catch {\n"
+			"    Start-Sleep -Milliseconds 500\n"
+			"  }\n"
+			"}\n"
+			"$newUpdater = Get-ChildItem -Path $extractDir -Recurse -Filter 'Updater.exe' | Select-Object -First 1\n"
+			"if ($newUpdater) { Copy-Item -Force $newUpdater.FullName (Join-Path $appDir 'Updater.exe') -ErrorAction SilentlyContinue }\n"
+			"Start-Process -FilePath $targetExe -WorkingDirectory $appDir\n"
+			"Start-Sleep -Seconds 2\n"
+			"Remove-Item -Force $bakExe -ErrorAction SilentlyContinue\n"
+			"Remove-Item -Force $zipPath -ErrorAction SilentlyContinue\n"
+			"Remove-Item -Recurse -Force $extractDir -ErrorAction SilentlyContinue\n")
+			.arg(pid)
+			.arg(EscapePsSingleQuoted(nativeZip))
+			.arg(EscapePsSingleQuoted(extractDir))
+			.arg(EscapePsSingleQuoted(currentExe))
+			.arg(EscapePsSingleQuoted(appDir));
+
+		QFile sf(scriptPath);
+		if (!sf.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+			if (strong) {
+				strong->showToast(u"MediaTok: не удалось записать скрипт установки"_q);
+			}
+			return;
+		}
+		sf.write("\xEF\xBB\xBF", 3);
+		sf.write(psScript.toUtf8());
+		sf.close();
+
+		const bool launched = StartDetachedHiddenProcess(
+			u"powershell.exe"_q,
+			{
+				u"-NoProfile"_q,
+				u"-ExecutionPolicy"_q,
+				u"Bypass"_q,
+				u"-WindowStyle"_q,
+				u"Hidden"_q,
+				u"-File"_q,
+				scriptPath,
+			},
+			tempBase);
+		if (!launched) {
+			if (strong) {
+				strong->showToast(u"MediaTok: не удалось запустить установщик обновления"_q);
+			}
+			return;
+		}
+		if (strong) {
+			strong->showToast(u"MediaTok: %1 проверен (SHA-256 OK), перезапускаюсь..."_q.arg(tag));
+		}
+		QTimer::singleShot(700, QCoreApplication::instance(), [] {
+			Core::Quit();
+		});
+#else
+		if (strong) {
+			strong->showToast(u"MediaTok: обновление скачано в %1"_q.arg(zipPath));
+		}
+#endif
+	});
+}
+
+} // namespace
+
+int CurrentWindowsBuildNumber() {
+	return MEDIATOK_WIN_BUILD_NUMBER;
+}
+
+bool AutoUpdateEnabled() {
+	QFile f(UpdaterConfigPath());
+	if (!f.open(QIODevice::ReadOnly)) {
+		return true;
+	}
+	const auto doc = QJsonDocument::fromJson(f.readAll());
+	if (!doc.isObject()) {
+		return true;
+	}
+	const auto obj = doc.object();
+	return obj.contains(u"autoUpdate"_q)
+		? obj.value(u"autoUpdate"_q).toBool(true)
+		: true;
+}
+
+void SetAutoUpdateEnabled(bool enabled) {
+	const auto path = UpdaterConfigPath();
+	QDir().mkpath(QFileInfo(path).absolutePath());
+	QJsonObject obj;
+	obj.insert(u"autoUpdate"_q, enabled);
+	QFile f(path);
+	if (f.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+		f.write(QJsonDocument(obj).toJson(QJsonDocument::Compact));
+		f.close();
+	}
+}
+
+void ScheduleStartupUpdateCheck(
+		not_null<Window::SessionController*> controller) {
+	static bool scheduled = false;
+	if (scheduled || !AutoUpdateEnabled()) {
+		return;
+	}
+	scheduled = true;
+	const auto weak = base::make_weak(controller);
+	base::call_delayed(crl::time(6000), controller, [=] {
+		if (const auto strong = weak.get()) {
+			CheckForUpdates(strong, true);
+		}
+	});
+}
+
+void CheckForUpdates(
+		not_null<Window::SessionController*> controller,
+		bool silentIfUpToDate) {
+	static bool checking = false;
+	if (checking) {
+		if (!silentIfUpToDate) {
+			controller->showToast(u"MediaTok: уже проверяю обновления..."_q);
+		}
+		return;
+	}
+	checking = true;
+	if (!silentIfUpToDate) {
+		controller->showToast(u"MediaTok: проверяю свежий релиз на GitHub..."_q);
+	}
+
+	const auto weak = base::make_weak(controller);
+	QNetworkRequest req((QUrl(
+		u"https://api.github.com/repos/ownersavesociety/AyuGramPlus/releases/latest"_q)));
+	req.setAttribute(
+		QNetworkRequest::RedirectPolicyAttribute,
+		QNetworkRequest::NoLessSafeRedirectPolicy);
+	req.setHeader(
+		QNetworkRequest::UserAgentHeader,
+		u"MediaTokDesktop/%1"_q.arg(CurrentWindowsBuildNumber()));
+	req.setRawHeader("Accept", "application/vnd.github+json");
+
+	QPointer<QNetworkReply> reply = NetworkManager().get(req);
+	auto timer = new QTimer(reply);
+	timer->setSingleShot(true);
+	timer->setInterval(15000);
+	QObject::connect(timer, &QTimer::timeout, reply, [=] {
+		if (reply) {
+			reply->abort();
+		}
+	});
+	timer->start();
+
+	QObject::connect(reply, &QNetworkReply::finished, [=] {
+		checking = false;
+		if (!reply) {
+			return;
+		}
+		const auto err = reply->error();
+		const auto bytes = reply->readAll();
+		reply->deleteLater();
+
+		const auto strong = weak.get();
+		if (!strong) {
+			return;
+		}
+		if (err != QNetworkReply::NoError) {
+			if (!silentIfUpToDate) {
+				strong->showToast(u"MediaTok: не удалось проверить обновления GitHub"_q);
+			}
+			return;
+		}
+		const auto doc = QJsonDocument::fromJson(bytes);
+		if (!doc.isObject()) {
+			if (!silentIfUpToDate) {
+				strong->showToast(u"MediaTok: некорректный ответ GitHub API"_q);
+			}
+			return;
+		}
+		const auto obj = doc.object();
+		const auto tag = obj.value(u"tag_name"_q).toString().trimmed();
+		const int remoteBuild = ParseWinReleaseNumber(tag);
+		const int localBuild = CurrentWindowsBuildNumber();
+
+		QString downloadUrl;
+		QString expectedSha;
+		qint64 sizeBytes = 0;
+		const auto assets = obj.value(u"assets"_q).toArray();
+		for (const auto &v : assets) {
+			const auto a = v.toObject();
+			const auto name = a.value(u"name"_q).toString();
+			if (name.endsWith(u".zip"_q, Qt::CaseInsensitive)) {
+				downloadUrl = a.value(u"browser_download_url"_q).toString();
+				sizeBytes = static_cast<qint64>(a.value(u"size"_q).toDouble(0.0));
+				const auto digest = a.value(u"digest"_q).toString();
+				if (digest.startsWith(u"sha256:"_q, Qt::CaseInsensitive)) {
+					expectedSha = digest.mid(7).trimmed();
+				}
+				break;
+			}
+		}
+
+		if (remoteBuild <= localBuild || downloadUrl.isEmpty()) {
+			if (!silentIfUpToDate) {
+				strong->showToast(
+					u"MediaTok Windows: у вас актуальная сборка (win-release-%1)"_q
+						.arg(localBuild));
+			}
+			return;
+		}
+
+		const auto sizeMb = sizeBytes > 0
+			? QString::number(double(sizeBytes) / (1024.0 * 1024.0), 'f', 1) + u" МБ"_q
+			: u"~85 МБ"_q;
+		const auto prompt = u"Доступно обновление MediaTok Windows!\n\n"
+			"Текущая сборка: win-release-%1\n"
+			"Новая сборка: %2 (%3)\n\n"
+			"Скачать архив, проверить SHA-256 и автоматически заменить MediaTok.exe? "
+			"Все чаты и tdata останутся нетронутыми."_q
+			.arg(localBuild)
+			.arg(tag, sizeMb);
+
+		strong->show(Ui::MakeConfirmBox({
+			.text = prompt,
+			.confirmed = [=](Fn<void()> close) {
+				close();
+				if (const auto s = weak.get()) {
+					StartWindowsSelfUpdateDownload(s, tag, downloadUrl, expectedSha);
+				}
+			},
+			.confirmText = u"Обновить сейчас"_q,
+			.cancelText = u"Позже"_q,
+		}));
+	});
 }
 
 } // namespace MediaTok

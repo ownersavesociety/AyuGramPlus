@@ -206,6 +206,8 @@ jobs:
             -D DESKTOP_APP_DISABLE_AUTOUPDATE=OFF ^
             -D DESKTOP_APP_DISABLE_CRASH_REPORTS=OFF
 
+          (echo #pragma once)> "%TBUILD%\%REPO_NAME%\Telegram\SourceFiles\ayu\features\mediatok\mediatok_win_build.h"
+          (echo #define MEDIATOK_WIN_BUILD_NUMBER %GITHUB_RUN_NUMBER%)>> "%TBUILD%\%REPO_NAME%\Telegram\SourceFiles\ayu\features\mediatok\mediatok_win_build.h"
           cmake --build ..\out --config %BUILD_CONFIG% --target Telegram --parallel
 
       - name: Prepare Artifact

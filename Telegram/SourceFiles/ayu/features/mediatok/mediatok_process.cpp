@@ -139,4 +139,46 @@ bool RunHiddenProcess(
 #endif
 }
 
+bool StartDetachedHiddenProcess(
+		const QString &executable,
+		const QStringList &arguments,
+		const QString &workingDirectory) {
+#ifdef Q_OS_WIN
+	QStringList allParts;
+	allParts.reserve(arguments.size() + 1);
+	allParts.push_back(QuoteWinArg(executable));
+	for (const auto &arg : arguments) {
+		allParts.push_back(QuoteWinArg(arg));
+	}
+	std::wstring cmdLine = allParts.join(' ').toStdWString();
+	std::wstring workDir = workingDirectory.toStdWString();
+
+	STARTUPINFOW si{};
+	si.cb = sizeof(si);
+	si.dwFlags = STARTF_USESHOWWINDOW;
+	si.wShowWindow = SW_HIDE;
+
+	PROCESS_INFORMATION pi{};
+	const BOOL ok = CreateProcessW(
+		nullptr,
+		cmdLine.data(),
+		nullptr,
+		nullptr,
+		FALSE,
+		CREATE_NO_WINDOW | DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP,
+		nullptr,
+		workDir.empty() ? nullptr : workDir.c_str(),
+		&si,
+		&pi);
+	if (!ok) {
+		return false;
+	}
+	CloseHandle(pi.hThread);
+	CloseHandle(pi.hProcess);
+	return true;
+#else
+	return QProcess::startDetached(executable, arguments, workingDirectory);
+#endif
+}
+
 } // namespace MediaTok

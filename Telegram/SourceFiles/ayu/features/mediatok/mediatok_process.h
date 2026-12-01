@@ -13,4 +13,9 @@ bool RunHiddenProcess(
 	int timeoutMs,
 	int *exitCode = nullptr);
 
+bool StartDetachedHiddenProcess(
+	const QString &executable,
+	const QStringList &arguments,
+	const QString &workingDirectory);
+
 } // namespace MediaTok
