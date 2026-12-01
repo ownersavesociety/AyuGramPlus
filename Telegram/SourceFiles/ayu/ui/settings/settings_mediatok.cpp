@@ -1,4 +1,4 @@
-// This is part of MediaTok (AyuGramPlus fork).
+// This is part of MediaTok Desktop.
 #include "ayu/ui/settings/settings_mediatok.h"
 
 #include "ayu/ayu_settings.h"

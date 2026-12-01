@@ -1,4 +1,4 @@
-// This is part of MediaTok (AyuGramPlus fork) — Gram (@gram), CryptoBot (@send) & xRocket (@xrocket) Visual + Real Wallets Suite.
+// This is part of MediaTok Desktop — Gram (@gram), CryptoBot (@send) & xRocket (@xrocket) Visual + Real Wallets Suite.
 #pragma once
 
 #include "api/api_common.h"

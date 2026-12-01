@@ -1,4 +1,4 @@
-// This is part of MediaTok (AyuGramPlus fork).
+// This is part of MediaTok Desktop.
 #include "ayu/features/mediatok/mediatok_fonts.h"
 
 #include "apiwrap.h"

@@ -2085,7 +2085,7 @@ QString TryConvertUrlToLocal(QString url) {
 			}
 			return base + added + (params.isEmpty() ? QString() : '&' + params);
 		} else if (const auto ayuSettingsMatch = regex_match(
-			u"^(?:ayuSettings|exteraSettings)/?\\?(.+)$"_q, query, matchOptions)) {
+			u"^(?:mediatokSettings|ayuSettings|exteraSettings)/?\\?(.+)$"_q, query, matchOptions)) {
 			return u"tg://ayusettings?"_q + ayuSettingsMatch->captured(1);
 		} else if (const auto usernameMatch = regex_match(u"^"
 			"([a-zA-Z0-9\\.\\_]+)"

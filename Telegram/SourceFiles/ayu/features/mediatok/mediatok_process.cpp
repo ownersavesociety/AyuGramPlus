@@ -1,4 +1,4 @@
-// This is part of MediaTok (AyuGramPlus fork).
+// This is part of MediaTok Desktop.
 #include "ayu/features/mediatok/mediatok_process.h"
 
 #ifdef Q_OS_WIN

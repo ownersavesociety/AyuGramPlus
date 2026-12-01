@@ -220,7 +220,7 @@ void AyuLanguage::applyLanguageJson(QJsonDocument doc) {
 		}
 
 		static const QRegularExpression reBrand(
-			uR"((?:AyuGram\s*Desktop|AyuGram|Аюграм(?:ом|ами|ах|ов|а|у|е|ы)?))"_q,
+			uR"((?:AyuGram\s*Desktop|AyuGram|AyuSync|AyuChan|AyuTyan|Radolyn|Аюграм(?:ом|ами|ах|ов|а|у|е|ы)?|АюСинк|АюЧан|АюТян))"_q,
 			QRegularExpression::CaseInsensitiveOption | QRegularExpression::UseUnicodePropertiesOption);
 		val.replace(reBrand, u"MediaTok"_q);
 

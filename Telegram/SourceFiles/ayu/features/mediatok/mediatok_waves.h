@@ -1,4 +1,4 @@
-// This is part of MediaTok (AyuGramPlus fork) — Waves 19-25 Windows Parity Suite.
+// This is part of MediaTok Desktop — Waves 19-25 Windows Parity Suite.
 #pragma once
 
 #include "api/api_common.h"

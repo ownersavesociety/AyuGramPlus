@@ -1,4 +1,4 @@
-// This is part of MediaTok (AyuGramPlus fork).
+// This is part of MediaTok Desktop.
 #pragma once
 
 #include "base/basic_types.h"
