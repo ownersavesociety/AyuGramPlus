@@ -12,6 +12,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ffmpeg/ffmpeg_utility.h"
 #include "media/media_common.h"
 
+#include <string>
+#include <vector>
+
 extern "C" {
 #include <libavfilter/buffersink.h>
 #include <libavfilter/buffersrc.h>
@@ -498,11 +501,10 @@ void AbstractAudioFFMpegLoader::createSpeedFilter(float64 speed) {
 	});
 
 	_filterSrc = avfilter_graph_alloc_filter(graph, abuffer, "src");
-	_atempo = avfilter_graph_alloc_filter(graph, atempo, "atempo");
 	_filterSink = avfilter_graph_alloc_filter(graph, abuffersink, "sink");
-	if (!_filterSrc || !atempo || !_filterSink) {
+	if (!_filterSrc || !_filterSink) {
 		LOG(("FFmpeg Error: "
-			"Could not allocate abuffer / abuffersink /atempo."));
+			"Could not allocate abuffer / abuffersink."));
 		return;
 	}
 
@@ -532,35 +534,59 @@ void AbstractAudioFFMpegLoader::createSpeedFilter(float64 speed) {
 		"sample_rate",
 		_swrDstRate,
 		AV_OPT_SEARCH_CHILDREN);
-	av_opt_set_double(
-		_atempo,
-		"tempo",
-		speed,
-		AV_OPT_SEARCH_CHILDREN);
 
 	AvErrorWrap error = 0;
 	if ((error = avfilter_init_str(_filterSrc, nullptr))) {
 		LogError(u"avfilter_init_str(src)"_q, error);
 		return;
-	} else if ((error = avfilter_init_str(_atempo, nullptr))) {
-		LogError(u"avfilter_init_str(atempo)"_q, error);
-		avfilter_graph_free(&graph);
-		return;
 	} else if ((error = avfilter_init_str(_filterSink, nullptr))) {
 		LogError(u"avfilter_init_str(sink)"_q, error);
-		avfilter_graph_free(&graph);
 		return;
-	} else if ((error = avfilter_link(_filterSrc, 0, _atempo, 0))) {
-		LogError(u"avfilter_link(src->atempo)"_q, error);
-		avfilter_graph_free(&graph);
-		return;
-	} else if ((error = avfilter_link(_atempo, 0, _filterSink, 0))) {
+	}
+
+	// Chain atempo filters so every node stays strictly inside FFmpeg's [0.5, 100.0] range
+	// (supports full 0.2x .. 100.0x playback with sound!).
+	std::vector<float64> stages;
+	float64 remaining = std::clamp(speed, kSpeedMin, kSpeedMax);
+	while (remaining < 0.5) {
+		stages.push_back(0.5);
+		remaining /= 0.5;
+	}
+	while (remaining > 100.0) {
+		stages.push_back(100.0);
+		remaining /= 100.0;
+	}
+	stages.push_back(std::clamp(remaining, 0.5, 100.0));
+
+	AVFilterContext *prevNode = _filterSrc;
+	_atempo = nullptr;
+	for (size_t i = 0; i < stages.size(); ++i) {
+		const auto name = std::string("atempo_") + std::to_string(i);
+		AVFilterContext *node = avfilter_graph_alloc_filter(
+			graph,
+			atempo,
+			name.c_str());
+		if (!node) {
+			LOG(("FFmpeg Error: Could not allocate atempo node."));
+			return;
+		}
+		av_opt_set_double(node, "tempo", stages[i], AV_OPT_SEARCH_CHILDREN);
+		if ((error = avfilter_init_str(node, nullptr))) {
+			LogError(u"avfilter_init_str(atempo)"_q, error);
+			return;
+		}
+		if ((error = avfilter_link(prevNode, 0, node, 0))) {
+			LogError(u"avfilter_link(prev->atempo)"_q, error);
+			return;
+		}
+		prevNode = node;
+		_atempo = node;
+	}
+	if ((error = avfilter_link(prevNode, 0, _filterSink, 0))) {
 		LogError(u"avfilter_link(atempo->sink)"_q, error);
-		avfilter_graph_free(&graph);
 		return;
 	} else if ((error = avfilter_graph_config(graph, nullptr))) {
-		LogError("avfilter_link(atempo->sink)"_q, error);
-		avfilter_graph_free(&graph);
+		LogError(u"avfilter_graph_config(atempo)"_q, error);
 		return;
 	}
 	_filterGraph = base::take(graph);

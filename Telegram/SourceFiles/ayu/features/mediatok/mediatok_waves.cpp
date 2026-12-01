@@ -1613,7 +1613,6 @@ void ShowCommandPaletteBox(not_null<Window::SessionController*> controller, Peer
 		addAction(u"Все инструменты Waves 26–27 (.waves26)"_q, [=] { ShowWave26_27HubBox(controller, targetPeer); });
 		addAction(u"MediaTok Pro Hub + Триал 72ч + mt-gift-pro:// (.pro)"_q, [=] { ShowMediaTokProHubBox(controller, targetPeer); });
 		addAction(u"Финансы, P2P курсы, NetWorth и боты (.finance)"_q, [=] { ShowFinanceHubBox(controller, targetPeer); });
-		addAction(u"Скриншот-студия: обрезка и замазывание реквизитов (.blurpii)"_q, [=] { ShowScreenshotPrivacyStudioBox(controller); });
 		addAction(u"Локальный ИИ Ollama без облака (.localai)"_q, [=] { ShowLocalAiHubBox(controller, targetPeer->owner().history(targetPeer).get()); });
 		addAction(u"Схемы Mind-Map в PNG и Markdown (.mindmap)"_q, [=] { ShowMindMapGeneratorBox(controller, targetPeer->owner().history(targetPeer).get()); });
 		addAction(u"Непрерывная лента картинок (.webtoon)"_q, [=] { ShowWebtoonReaderBox(controller, targetPeer); });
@@ -1622,7 +1621,6 @@ void ShowCommandPaletteBox(not_null<Window::SessionController*> controller, Peer
 		addCategory(u"МЕДИА И ОНЛАЙН-АПСКЕЙЛ"_q);
 		addAction(u"Онлайн AI-апскейлер фото (Real-ESRGAN / iLoveIMG / Bigjpg)"_q, [=] { ShowOnlineUpscalerBox(controller); });
 		addAction(u"Offline Music Hub (.music)"_q, [=] { ShowMusicHubBox(controller); });
-		addAction(u"Проверка чеков ELA (.ela)"_q, [=] { RunElaImageCheck(controller); });
 
 		addCategory(u"ПРИВАТНОСТЬ И БЕЗОПАСНОСТЬ"_q);
 		addAction(u"AFK-автоответчик в личке (.afk)"_q, [=] { ShowAfkConfigBox(controller); });
@@ -1999,13 +1997,12 @@ void ShowWavesHubBox(not_null<Window::SessionController*> controller, PeerData *
 		addCmdBtn(u"Курс TON (USD / RUB)"_q, [=] { FetchTonRate(controller); });
 		addCmdBtn(u"Макросы текста (.macros)"_q, [=] { ShowMacrosBox(controller); });
 		addCmdBtn(u"Offline Music Hub (.music)"_q, [=] { ShowMusicHubBox(controller); });
-		addCmdBtn(u"Проверка чеков ELA (.ela)"_q, [=] { RunElaImageCheck(controller); });
 		addCmdBtn(u"OTC проверка @username в Био (.otccheck)"_q, [=] { RunOtcScamCheck(controller, targetPeer); });
 		addCmdBtn(u"Anti-Debug & Integrity Shield (.antidebug)"_q, [=] { ShowAntiDebugReport(controller); });
 		addCmdBtn(u"Экстренный снос аккаунта (.nukeall)"_q, [=] { DeleteMyMessagesEverywhere(controller); });
 		box->addRow(object_ptr<Ui::FlatLabel>(
 			box,
-			rpl::single(u"Команды в чате:\n.cmd · .upscale · .afk · .steamlogin · .integrations · .tonpay · .ton · .walletlink · .breach · .novoice · .freezechat · .macros · .ghost1m · .mirror · .captcha · .clantag · .music · .purgeme · .dork · .ela · .bincheck · .songlink · .snipeuser · .firstcom · .promosnipe · .otccheck · .spin · .antidebug · .nukeall · .tribute"_q),
+			rpl::single(u"Команды в чате:\n.tonkeeper · .wallets · .cmd · .upscale · .afk · .steamlogin · .integrations · .tonpay · .ton · .walletlink · .breach · .novoice · .freezechat · .macros · .ghost1m · .mirror · .captcha · .clantag · .music · .purgeme · .dork · .bincheck · .songlink · .snipeuser · .firstcom · .promosnipe · .otccheck · .antidebug · .nukeall · .tribute"_q),
 			st::boxLabel));
 		box->addButton(rpl::single(u"Закрыть"_q), [=] { box->closeBox(); });
 	}));

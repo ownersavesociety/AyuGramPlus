@@ -22,6 +22,16 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_media_player.h"
 #include "styles/style_widgets.h"
 
+#include <QtWidgets/QDialog>
+#include <QtWidgets/QHBoxLayout>
+#include <QtWidgets/QLabel>
+#include <QtWidgets/QLineEdit>
+#include <QtWidgets/QListWidget>
+#include <QtWidgets/QPushButton>
+#include <QtWidgets/QVBoxLayout>
+
+#include <cmath>
+
 namespace Media::Player {
 namespace {
 
@@ -154,7 +164,9 @@ SpeedSliderItem::SpeedSliderItem(
 
 	_last.value(
 	) | rpl::on_next([=](float64 value) {
-		const auto text = QString::number(value, 'f', 1) + 'x';
+		const auto text = (value >= 10.0 && std::abs(value - std::round(value)) < 0.05)
+			? (QString::number(int(std::round(value))) + 'x')
+			: (QString::number(value, 'f', 1) + 'x');
 		if (_text.toString() != text) {
 			_text.setText(_st.sliderStyle, text);
 			update();
@@ -208,45 +220,24 @@ void FillSpeedMenu(
 
 	struct SpeedPoint {
 		float64 speed = 0.;
-		tr::phrase<> text;
+		QString text;
 		const style::icon &icon;
 		const style::icon &iconActive;
 	};
 	const auto points = std::vector<SpeedPoint>{
-		{
-			0.5,
-			tr::lng_voice_speed_slow,
-			st.slow,
-			st.slowActive },
-		{
-			1.0,
-			tr::lng_voice_speed_normal,
-			st.normal,
-			st.normalActive },
-		{
-			1.2,
-			tr::lng_voice_speed_medium,
-			st.medium,
-			st.mediumActive },
-		{
-			1.5,
-			tr::lng_voice_speed_fast,
-			st.fast,
-			st.fastActive },
-		{
-			1.7,
-			tr::lng_voice_speed_very_fast,
-			st.veryFast,
-			st.veryFastActive },
-		{
-			2.0,
-			tr::lng_voice_speed_super_fast,
-			st.superFast,
-			st.superFastActive },
+		{ 0.5, tr::lng_voice_speed_slow(tr::now), st.slow, st.slowActive },
+		{ 1.0, tr::lng_voice_speed_normal(tr::now), st.normal, st.normalActive },
+		{ 1.5, tr::lng_voice_speed_fast(tr::now), st.fast, st.fastActive },
+		{ 2.0, tr::lng_voice_speed_super_fast(tr::now), st.superFast, st.superFastActive },
+		{ 4.0, u"4x"_q, st.superFast, st.superFastActive },
+		{ 10.0, u"10x"_q, st.superFast, st.superFastActive },
+		{ 25.0, u"25x"_q, st.superFast, st.superFastActive },
+		{ 50.0, u"50x"_q, st.superFast, st.superFastActive },
+		{ 100.0, u"100x"_q, st.superFast, st.superFastActive },
 	};
 	for (const auto &point : points) {
 		const auto speed = point.speed;
-		const auto text = point.text(tr::now);
+		const auto text = point.text;
 		const auto icon = &point.icon;
 		const auto iconActive = &point.iconActive;
 		auto action = base::make_unique_q<Ui::Menu::Action>(
@@ -281,6 +272,108 @@ void FillSpeedMenu(
 		}, raw->lifetime());
 		menu->addAction(std::move(action));
 	}
+
+	menu->addSeparator(&st.dropdown.menu.separator);
+	auto all200 = base::make_unique_q<Ui::Menu::Action>(
+		menu,
+		st.dropdown.menu,
+		Ui::Menu::CreateAction(menu, u"Все 200 скоростей (0.5x – 100x)…"_q, [=, parentWidget = QPointer<QWidget>(menu->window())] {
+			const float64 currentSpeed = state->realtime.current();
+			auto *dlg = new QDialog(parentWidget.data());
+			dlg->setAttribute(Qt::WA_DeleteOnClose);
+			dlg->setWindowTitle(u"Скорость воспроизведения (0.5x – 100x)"_q);
+			dlg->resize(360, 520);
+			dlg->setStyleSheet(
+				u"QDialog { background: #10161F; color: #F5F7FA; }"
+				"QLabel { color: #F5F7FA; font-size: 14px; font-weight: 600; }"
+				"QLineEdit { background: #1D2633; color: #FFFFFF; border: 1px solid #2B394D; border-radius: 8px; padding: 7px 10px; font-size: 13px; }"
+				"QPushButton { background: #1D2633; color: #E2E8F0; border: 1px solid #2B394D; border-radius: 8px; padding: 6px 10px; font-size: 12px; font-weight: 600; }"
+				"QPushButton:hover { background: #263447; border-color: #45AEF5; }"
+				"QListWidget { background: #151D29; color: #F5F7FA; border: 1px solid #243041; border-radius: 10px; font-size: 14px; outline: none; }"
+				"QListWidget::item { padding: 8px 12px; border-bottom: 1px solid #1E2837; }"
+				"QListWidget::item:selected { background: #45AEF5; color: #FFFFFF; font-weight: 700; }"_q);
+
+			auto *root = new QVBoxLayout(dlg);
+			root->setContentsMargins(14, 14, 14, 14);
+			root->setSpacing(10);
+
+			auto *title = new QLabel(u"Все 200 скоростей (шаг 0.5x)"_q, dlg);
+			root->addWidget(title);
+
+			auto *jumpRow = new QHBoxLayout();
+			jumpRow->setSpacing(6);
+			auto *list = new QListWidget(dlg);
+			for (const float64 jp : { 1.0, 4.0, 10.0, 25.0, 50.0, 100.0 }) {
+				auto *btn = new QPushButton(
+					(std::fmod(jp, 1.0) < 0.01)
+						? u"%1x"_q.arg(int(jp))
+						: u"%1x"_q.arg(jp, 0, 'f', 1),
+					dlg);
+				QObject::connect(btn, &QPushButton::clicked, dlg, [=] {
+					callback(jp);
+					dlg->accept();
+				});
+				jumpRow->addWidget(btn);
+			}
+			root->addLayout(jumpRow);
+
+			auto *customRow = new QHBoxLayout();
+			auto *input = new QLineEdit(dlg);
+			input->setPlaceholderText(u"Своя скорость (0.2 – 100), напр. 11.5"_q);
+			input->setText(QString::number(currentSpeed, 'f', 1));
+			auto *applyBtn = new QPushButton(u"Применить"_q, dlg);
+			applyBtn->setStyleSheet(u"QPushButton { background: #45AEF5; color: #FFFFFF; border: none; border-radius: 8px; padding: 7px 14px; font-weight: 700; }"_q);
+			QObject::connect(applyBtn, &QPushButton::clicked, dlg, [=] {
+				auto rawText = input->text().trimmed().toLower();
+				rawText.replace(',', '.');
+				rawText.remove('x');
+				rawText.remove(QChar(0x0445));
+				bool ok = false;
+				const double val = rawText.toDouble(&ok);
+				if (ok && std::isfinite(val) && val > 0.0) {
+					const double clamped = std::clamp(
+						std::round(val * 10.0) / 10.0,
+						kSpeedMin,
+						kSpeedMax);
+					callback(clamped);
+					dlg->accept();
+				}
+			});
+			customRow->addWidget(input, 1);
+			customRow->addWidget(applyBtn);
+			root->addLayout(customRow);
+
+			int activeRow = 1;
+			for (int i = 1; i <= 200; ++i) {
+				const double sp = double(i) * 0.5;
+				const QString label = (i % 2 == 0)
+					? u"%1x"_q.arg(i / 2)
+					: u"%1x"_q.arg(sp, 0, 'f', 1);
+				const bool chosen = EqualSpeeds(sp, currentSpeed);
+				auto *item = new QListWidgetItem(
+					chosen ? (label + u"  ✓"_q) : label,
+					list);
+				item->setData(Qt::UserRole, sp);
+				if (chosen) {
+					activeRow = i - 1;
+				}
+			}
+			list->setCurrentRow(activeRow);
+			list->scrollToItem(list->item(activeRow), QAbstractItemView::PositionAtCenter);
+			QObject::connect(list, &QListWidget::itemClicked, dlg, [=](QListWidgetItem *item) {
+				if (!item) return;
+				const double sp = item->data(Qt::UserRole).toDouble();
+				if (sp >= kSpeedMin && sp <= kSpeedMax) {
+					callback(sp);
+					dlg->accept();
+				}
+			});
+			root->addWidget(list, 1);
+			dlg->show();
+		}),
+		&st.superFast,
+		&st.superFast);
+	menu->addAction(std::move(all200));
 }
 
 void SpeedSliderItem::setExternalValue(float64 speed) {

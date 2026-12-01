@@ -191,6 +191,12 @@ struct FastVisualCache {
 	bool preSendPiiGuard = false;
 	bool autoLockdown777000 = false;
 	bool onlinePingEnabled = true;
+	bool antiCasinoEnabled = false;
+	QString keywordFilterRaw;
+	QStringList keywordFilterTerms;
+	QString lockdownWhitelistRaw;
+	QStringList lockdownWhitelistTerms;
+	qint64 lockdownPausedUntilUnix = 0;
 	QString bubbleLinkHex;
 	std::optional<QColor> bubbleLinkColor;
 	std::unordered_set<int64> vipPeers;
@@ -213,6 +219,20 @@ void ReloadFastCacheFromJson(const QJsonObject &cfg) {
 	c.preSendPiiGuard = cfg.value(u"preSendPiiGuard"_q).toBool(false);
 	c.autoLockdown777000 = cfg.value(u"autoLockdown777000"_q).toBool(false);
 	c.onlinePingEnabled = cfg.value(u"onlinePingEnabled"_q).toBool(true);
+	c.antiCasinoEnabled = cfg.value(u"antiCasinoEnabled"_q).toBool(false);
+	c.keywordFilterRaw = cfg.value(u"keywordFilterRaw"_q).toString().trimmed();
+	c.keywordFilterTerms.clear();
+	for (const auto &part : c.keywordFilterRaw.split(QRegularExpression(u"[,;\\r\\n]+"_q), Qt::SkipEmptyParts)) {
+		const auto t = part.trimmed().toLower();
+		if (!t.isEmpty()) c.keywordFilterTerms << t;
+	}
+	c.lockdownWhitelistRaw = cfg.value(u"lockdownWhitelistRaw"_q).toString().trimmed();
+	c.lockdownWhitelistTerms.clear();
+	for (const auto &part : c.lockdownWhitelistRaw.split(QRegularExpression(u"[,;\\r\\n]+"_q), Qt::SkipEmptyParts)) {
+		const auto t = part.trimmed().toLower();
+		if (!t.isEmpty()) c.lockdownWhitelistTerms << t;
+	}
+	c.lockdownPausedUntilUnix = qint64(cfg.value(u"lockdownPausedUntilUnix"_q).toDouble(0.0));
 	c.bubbleLinkHex = cfg.value(u"bubbleLinkHex"_q).toString().trimmed();
 	if (!c.bubbleLinkHex.isEmpty() && QColor::isValidColorName(c.bubbleLinkHex)) {
 		c.bubbleLinkColor = QColor::fromString(c.bubbleLinkHex);
@@ -1602,11 +1622,17 @@ void ShowProfileNetWorthBox(
 					}
 				} else {
 					++regularCount;
-					double starTon = (double(parsed->info.stars) * 0.015) / std::max(0.5, tonUsd);
+					const auto starsVal = parsed->info.stars;
+					double starTon = (double(starsVal) * 0.015) / std::max(0.5, tonUsd);
 					if (parsed->info.limitedCount > 0 && parsed->info.limitedCount <= 10000) {
 						starTon *= 2.5;
 					}
 					giftsTon += starTon;
+					if (highlights.size() < 12) {
+						highlights << u"• Обычный подарок (%1 ⭐️) ≈ %2 TON"_q
+							.arg(starsVal)
+							.arg(QString::number(starTon, 'f', 2));
+					}
 				}
 			}
 
@@ -2703,11 +2729,21 @@ void ClearPhantomTypingForSender(int64 chatDialogId, int64 senderDialogId) {
 	ActiveTypings().erase({ chatDialogId, senderDialogId });
 }
 
-// #1749 Emergency Session Lockdown helper
+// #1749 Emergency Session Lockdown helper (with Trusted Whitelist, 10-min Pause & 24h warning)
 void SweepFreshForeignSessions(
 		not_null<Main::Session*> session,
 		qint64 maxAgeSeconds,
 		base::weak_ptr<Window::SessionController> weakCtrl) {
+	EnsureFastCache();
+	const auto nowUnix = QDateTime::currentSecsSinceEpoch();
+	if (FastCache().lockdownPausedUntilUnix > nowUnix) {
+		const auto minsLeft = std::max<qint64>(1, (FastCache().lockdownPausedUntilUnix - nowUnix + 59) / 60);
+		if (const auto c = weakCtrl.get()) {
+			c->showToast(u"Session Lockdown на паузе ещё %1 мин (вход с другого устройства разрешён)"_q.arg(minsLeft));
+		}
+		return;
+	}
+	const auto whitelist = FastCache().lockdownWhitelistTerms;
 	const auto weakSession = base::make_weak(session);
 	session->api().request(MTPaccount_GetAuthorizations(
 	)).done([=](const MTPaccount_Authorizations &res) {
@@ -2715,22 +2751,45 @@ void SweepFreshForeignSessions(
 		if (!s) return;
 		const auto now = base::unixtime::now();
 		int terminated = 0;
+		int skippedTrusted = 0;
 		for (const auto &auth : res.data().vauthorizations().v) {
 			const auto &d = auth.data();
 			if (d.is_current()) continue;
+			const auto hay = (qs(d.vdevice_model()) + u" "_q + qs(d.vapp_name()) + u" "_q + qs(d.vip()) + u" "_q + qs(d.vcountry())).toLower();
+			bool trusted = false;
+			for (const auto &w : whitelist) {
+				if (!w.isEmpty() && hay.contains(w)) {
+					trusted = true;
+					break;
+				}
+			}
+			if (trusted) {
+				++skippedTrusted;
+				continue;
+			}
 			const auto age = now - d.vdate_created().v;
 			if (d.is_password_pending() || age <= maxAgeSeconds) {
 				const auto hash = d.vhash().v;
 				if (hash != 0) {
 					++terminated;
-					s->api().request(MTPaccount_ResetAuthorization(MTP_long(hash))).send();
+					s->api().request(MTPaccount_ResetAuthorization(MTP_long(hash))).fail([weakCtrl](const MTP::Error &err) {
+						if (err.type().contains(u"FRESH_RESET_AUTHORISATION_FORBIDDEN"_q)) {
+							if (const auto c = weakCtrl.get()) {
+								c->showToast(u"Telegram запрещает сброс чужих сессий, пока вашей текущей сессии меньше 24 часов"_q);
+							}
+						}
+					}).send();
 				}
 			}
 		}
 		if (const auto c = weakCtrl.get()) {
-			c->showToast(terminated > 0
-				? u"Session Lockdown: сброшено %1 свежих чужих сессий!"_q.arg(terminated)
-				: u"Session Lockdown: свежих подозрительных сессий не обнаружено"_q);
+			if (terminated > 0) {
+				c->showToast(u"Session Lockdown: сброшено %1 чужих сессий (пропущено из вайтлиста: %2)"_q.arg(terminated).arg(skippedTrusted));
+			} else if (skippedTrusted > 0) {
+				c->showToast(u"Session Lockdown: все %1 сессий в белом списке"_q.arg(skippedTrusted));
+			} else {
+				c->showToast(u"Session Lockdown: свежих подозрительных сессий не обнаружено"_q);
+			}
 		}
 	}).send();
 }
@@ -3261,6 +3320,7 @@ void ShowEternalAdminLogBox(
 }
 
 void ShowSessionLockdownBox(not_null<Window::SessionController*> controller) {
+	EnsureFastCache();
 	const auto weakCtrl = base::make_weak(controller);
 	const auto weakSession = base::make_weak(&controller->session());
 
@@ -3268,9 +3328,16 @@ void ShowSessionLockdownBox(not_null<Window::SessionController*> controller) {
 		box->setTitle(rpl::single(u"Защита сессий 777000 (.lockdown)"_q));
 		box->setWidth(st::boxWideWidth);
 
+		const auto nowUnix = QDateTime::currentSecsSinceEpoch();
+		QString pauseLine;
+		if (FastCache().lockdownPausedUntilUnix > nowUnix) {
+			const auto mins = std::max<qint64>(1, (FastCache().lockdownPausedUntilUnix - nowUnix + 59) / 60);
+			pauseLine = u"\nПауза активна: осталось ~%1 мин."_q.arg(mins);
+		}
+
 		box->addRow(object_ptr<Ui::FlatLabel>(
 			box,
-			rpl::single(u"Сторож перехватывает входящие коды входа от Telegram (777000) и позволяет мгновенно или автоматически сбрасывать любые свежие чужие сессии."_q),
+			rpl::single(u"Сторож перехватывает коды входа от Telegram (777000) и защищает аккаунт от чужих сессий.\nВажно: сервер Telegram позволяет сбрасывать чужие сессии только если вашей текущей сессии больше 24 часов (FRESH_RESET_AUTHORISATION_FORBIDDEN)."_q + pauseLine),
 			st::boxLabel));
 
 		const auto autoCheck = box->addRow(object_ptr<Ui::Checkbox>(
@@ -3284,9 +3351,27 @@ void ShowSessionLockdownBox(not_null<Window::SessionController*> controller) {
 			FastCache().warnInviteRequest,
 			st::defaultBoxCheckbox));
 
+		const auto whitelistField = box->addRow(object_ptr<Ui::InputField>(
+			box,
+			st::defaultInputField,
+			rpl::single(u"Белый список устройств / клиентов / IP (через запятую, напр. iPhone, MediaTok, 192.168)"_q),
+			FastCache().lockdownWhitelistRaw));
+
 		box->verticalLayout()->add(object_ptr<Ui::SettingsButton>(
 			box,
-			rpl::single(u"SESSION LOCKDOWN — Сбросить все сессии младше 24 часов"_q),
+			rpl::single(u"Пауза Lockdown на 10 минут (войти с другого клиента)"_q),
+			st::infoProfileButton))->setClickedCallback([=] {
+			auto cfg = LoadWave26Config();
+			cfg.insert(u"lockdownPausedUntilUnix"_q, double(QDateTime::currentSecsSinceEpoch() + 600));
+			SaveWave26Config(cfg);
+			if (const auto c = weakCtrl.get()) {
+				c->showToast(u"Lockdown на паузе 10 мин — можно спокойно войти с другого устройства"_q);
+			}
+		});
+
+		box->verticalLayout()->add(object_ptr<Ui::SettingsButton>(
+			box,
+			rpl::single(u"SESSION LOCKDOWN — Сбросить чужие сессии младше 24ч"_q),
 			st::infoProfileButton))->setClickedCallback([=] {
 			if (const auto s = weakSession.get()) {
 				SweepFreshForeignSessions(s, 86400, weakCtrl);
@@ -3309,13 +3394,155 @@ void ShowSessionLockdownBox(not_null<Window::SessionController*> controller) {
 			auto cfg = LoadWave26Config();
 			cfg.insert(u"autoLockdown777000"_q, autoCheck->checked());
 			cfg.insert(u"warnInviteRequestNeeded"_q, inviteWarnCheck->checked());
+			cfg.insert(u"lockdownWhitelistRaw"_q, whitelistField->getLastText().trimmed());
 			SaveWave26Config(cfg);
 			if (const auto c = weakCtrl.get()) {
-				c->showToast(u"Настройки Session Lockdown сохранены"_q);
+				c->showToast(u"Настройки Session Lockdown и белый список сохранены"_q);
 			}
 			box->closeBox();
 		});
 		box->addLeftButton(rpl::single(u"Закрыть"_q), [=] { box->closeBox(); });
+	}));
+}
+
+bool IsAntiCasinoOrKeywordBlocked(const QString &text) {
+	EnsureFastCache();
+	const auto &c = FastCache();
+	if (!c.antiCasinoEnabled && c.keywordFilterTerms.isEmpty()) {
+		return false;
+	}
+	const auto low = text.toLower();
+	if (c.antiCasinoEnabled) {
+		if (text.contains(QString::fromUtf8("\xF0\x9F\x8E\xB0"))) {
+			return true;
+		}
+		static const std::array<QString, 18> kCasinoTerms = {
+			u"1win"_q, u"1xbet"_q, u"melbet"_q, u"mostbet"_q,
+			u"pin-up"_q, u"pinup"_q, u"vulkan"_q, u"вулкан"_q,
+			u"казино"_q, u"фриспин"_q, u"freespin"_q, u"слоты"_q,
+			u"ставки на спорт"_q, u"букмекер"_q, u"вавада"_q, u"vavada"_q,
+			u"jetton casino"_q, u"бонус к депозиту"_q,
+		};
+		for (const auto &term : kCasinoTerms) {
+			if (low.contains(term)) {
+				return true;
+			}
+		}
+	}
+	for (const auto &kw : c.keywordFilterTerms) {
+		if (!kw.isEmpty() && low.contains(kw)) {
+			return true;
+		}
+	}
+	return false;
+}
+
+void ShowAntiCasinoAndKeywordsBox(not_null<Window::SessionController*> controller) {
+	EnsureFastCache();
+	const auto weakCtrl = base::make_weak(controller);
+	controller->show(Box([=](not_null<Ui::GenericBox*> box) {
+		box->setTitle(rpl::single(u"Анти-Казино и Фильтр слов"_q));
+		box->setWidth(st::boxWideWidth);
+
+		box->addRow(object_ptr<Ui::FlatLabel>(
+			box,
+			rpl::single(u"Скрывает входящие сообщения и рекламные посты с казино (🎰, 1win, 1xbet, Melbet, Mostbet, Vulkan, Pin-Up, Vavada, слоты, фриспины) и любыми вашими стоп-словами."_q),
+			st::boxLabel));
+
+		const auto casinoChk = box->addRow(object_ptr<Ui::Checkbox>(
+			box,
+			u"Анти-Казино щит (скрывать рекламу казино и 🎰)"_q,
+			FastCache().antiCasinoEnabled,
+			st::defaultBoxCheckbox));
+
+		const auto wordsField = box->addRow(object_ptr<Ui::InputField>(
+			box,
+			st::defaultInputField,
+			rpl::single(u"Стоп-слова через запятую (напр. реклама, криптосигналы, промокод)"_q),
+			FastCache().keywordFilterRaw));
+
+		box->addButton(tr::lng_settings_save(), [=] {
+			auto cfg = LoadWave26Config();
+			cfg.insert(u"antiCasinoEnabled"_q, casinoChk->checked());
+			cfg.insert(u"keywordFilterRaw"_q, wordsField->getLastText().trimmed());
+			SaveWave26Config(cfg);
+			if (const auto c = weakCtrl.get()) {
+				c->showToast(u"Настройки Анти-Казино и фильтра слов сохранены"_q);
+			}
+			box->closeBox();
+		});
+		box->addLeftButton(rpl::single(u"Закрыть"_q), [=] { box->closeBox(); });
+	}));
+}
+
+void ShowBuiltInProxiesBox(not_null<Window::SessionController*> controller) {
+	const auto weakCtrl = base::make_weak(controller);
+	controller->show(Box([=](not_null<Ui::GenericBox*> box) {
+		box->setTitle(rpl::single(u"Встроенные прокси MediaTok"_q));
+		box->setWidth(st::boxWideWidth);
+
+		auto statusVar = std::make_shared<rpl::variable<QString>>(
+			u"Загружаю актуальный список живых MTProto прокси…"_q);
+		box->addRow(object_ptr<Ui::FlatLabel>(box, statusVar->value(), st::boxLabel));
+
+		const auto listWrap = box->verticalLayout()->add(object_ptr<Ui::VerticalLayout>(box));
+		const auto boxGuard = QPointer<Ui::GenericBox>(box.get());
+
+		QNetworkRequest req(QUrl(
+			u"https://raw.githubusercontent.com/hookzof/socks5_list/master/tg/mtproto.json"_q));
+		req.setHeader(QNetworkRequest::UserAgentHeader, u"MediaTok-Proxy/1.0"_q);
+		QPointer<QNetworkReply> r = Wave26Net().get(req);
+		QObject::connect(r, &QNetworkReply::finished, [=] {
+			if (!r) return;
+			const auto data = r->readAll();
+			const auto err = r->error();
+			r->deleteLater();
+			if (!boxGuard) return;
+
+			struct ProxyItem {
+				QString host;
+				int port = 443;
+				QString secret;
+				QString country;
+			};
+			std::vector<ProxyItem> items;
+			if (err == QNetworkReply::NoError) {
+				const auto doc = QJsonDocument::fromJson(data);
+				if (doc.isArray()) {
+					for (const auto &v : doc.array()) {
+						const auto o = v.toObject();
+						const auto h = o.value(u"host"_q).toString().trimmed();
+						const int p = o.value(u"port"_q).toInt(443);
+						const auto sec = o.value(u"secret"_q).toString().trimmed();
+						if (!h.isEmpty() && !sec.isEmpty() && p > 0) {
+							items.push_back({ h, p, sec, o.value(u"country"_q).toString(u"EU"_q) });
+							if (items.size() >= 10) break;
+						}
+					}
+				}
+			}
+			if (items.empty()) {
+				*statusVar = u"Не удалось загрузить онлайн-список. Откройте Настройки → Продвинутые → Тип соединения для ручного прокси."_q;
+				return;
+			}
+			*statusVar = u"Найдено %1 MTProto-прокси — нажмите любой для подключения в 1 клик:"_q.arg(items.size());
+			for (const auto &px : items) {
+				const auto label = u"[%1] %2:%3"_q.arg(px.country, px.host).arg(px.port);
+				const auto urlStr = u"tg://proxy?server=%1&port=%2&secret=%3"_q
+					.arg(px.host).arg(px.port).arg(px.secret);
+				listWrap->add(object_ptr<Ui::SettingsButton>(
+					listWrap,
+					rpl::single(label),
+					st::infoProfileButton))->setClickedCallback([=] {
+					QDesktopServices::openUrl(QUrl(urlStr));
+					if (const auto c = weakCtrl.get()) {
+						c->showToast(u"Открыто подключение прокси %1"_q.arg(px.host));
+					}
+				});
+			}
+		});
+
+		box->addButton(rpl::single(u"Закрыть"_q), [=] { box->closeBox(); });
 	}));
 }
 
@@ -4823,29 +5050,30 @@ void ShowWave26_27HubBox(
 			});
 		};
 
-		addCat(u"ПОДПИСКА PRO, ПОДАРКИ И ФИНАНСЫ"_q);
-		addBtn(u"💎🦋🚀 Мульти-хаб кошельков: Gram, CryptoBot @send, xRocket (.wallets)"_q, [](auto c, auto p) { ShowCryptoWalletsHubBox(c, p); });
-		addBtn(u"💎 Кошелёк Gram @gram — Визуал + Рил (.gram)"_q, [](auto c, auto p) { ShowCryptoWalletSuiteBox(c, p, CryptoWalletProvider::Gram); });
-		addBtn(u"🦋 CryptoBot @send — Визуал + Рил (.send)"_q, [](auto c, auto p) { ShowCryptoWalletSuiteBox(c, p, CryptoWalletProvider::CryptoBot); });
-		addBtn(u"🚀 xRocket @xrocket — Визуал + Рил (.xrocket)"_q, [](auto c, auto p) { ShowCryptoWalletSuiteBox(c, p, CryptoWalletProvider::XRocket); });
+		addCat(u"КОШЕЛЬКИ, ПОДАРКИ И ФИНАНСЫ"_q);
+		addBtn(u"Tonkeeper — Нативный кошелёк 1:1 (.tonkeeper)"_q, [](auto c, auto p) { ShowTonkeeperWalletBox(c, p); });
+		addBtn(u"Мульти-хаб кошельков: Gram, CryptoBot @send, xRocket (.wallets)"_q, [](auto c, auto p) { ShowCryptoWalletsHubBox(c, p); });
+		addBtn(u"Кошелёк Gram @gram — Визуал + Рил (.gram)"_q, [](auto c, auto p) { ShowCryptoWalletSuiteBox(c, p, CryptoWalletProvider::Gram); });
+		addBtn(u"CryptoBot @send — Визуал + Рил (.send)"_q, [](auto c, auto p) { ShowCryptoWalletSuiteBox(c, p, CryptoWalletProvider::CryptoBot); });
+		addBtn(u"xRocket @xrocket — Визуал + Рил (.xrocket)"_q, [](auto c, auto p) { ShowCryptoWalletSuiteBox(c, p, CryptoWalletProvider::XRocket); });
 		addBtn(u"MediaTok Pro Hub + Триал 72ч + Подарки mt-gift-pro:// (.pro)"_q, [](auto c, auto p) { ShowMediaTokProHubBox(c, p); });
 		addBtn(u"Owner God-Mode Panel — Выпуск Ed25519 ключей (.godmode)"_q, [](auto c, auto p) { ShowOwnerGodModeBox(c, p); });
 		addBtn(u"Финансы и проверка ID ботов @send/@xrocket/@tribute (.finance)"_q, [](auto c, auto p) { ShowFinanceHubBox(c, p); });
 		addBtn(u"Живые курсы TON / USDT / Stars Fragment vs Store (.p2p)"_q, [](auto c, auto) { ShowP2PRatesBox(c); });
-		addBtn(u"Оценка стоимости профиля: NFT + +888 + @username (.networth)"_q, [](auto c, auto p) { ShowProfileNetWorthBox(c, p); });
+		addBtn(u"Оценка стоимости профиля: подарки + NFT + +888 + @username (.networth)"_q, [](auto c, auto p) { ShowProfileNetWorthBox(c, p); });
 		addBtn(u"Вишлист подарков и копилка в TON (.wishlist)"_q, [](auto c, auto p) { ShowGiftWishlistBox(c, p); });
 
-		addCat(u"ЮЗЕРБОТ, БЕЗОПАСНОСТЬ И МОДЕРАЦИЯ"_q);
+		addCat(u"БЕЗОПАСНОСТЬ, ФИЛЬТРЫ И ПРОКСИ"_q);
+		addBtn(u"Анти-Казино щит и Фильтр слов (.anticasino)"_q, [](auto c, auto) { ShowAntiCasinoAndKeywordsBox(c); });
+		addBtn(u"Встроенные рабочие прокси MTProto в 1 клик (.proxy)"_q, [](auto c, auto) { ShowBuiltInProxiesBox(c); });
+		addBtn(u"Сторож кодов 777000 и Session Lockdown + Вайтлист (.lockdown)"_q, [](auto c, auto) { ShowSessionLockdownBox(c); });
 		addBtn(u"Авто-зеркалирование каналов с обходом noforwards (.livemirror)"_q, [](auto c, auto p) { ShowLiveMirrorBox(c, p); });
 		addBtn(u"Вечный локальный архив действий модераторов (.adminlog)"_q, [](auto c, auto p) { ShowEternalAdminLogBox(c, p); });
-		addBtn(u"Сторож кодов 777000 и Session Lockdown (.lockdown)"_q, [](auto c, auto) { ShowSessionLockdownBox(c); });
 		addBtn(u"Сканер и очистка удалённых аккаунтов «собачек» (.cleanaccs)"_q, [](auto c, auto) { ShowCleanDeletedAccountsBox(c); });
 		addBtn(u"Журнал фантомного набора текста/ГС (.phantom)"_q, [](auto c, auto p) { ShowPhantomTypingLogBox(c, p); });
-		addBtn(u"Автопилот розыгрышей с авто-отпиской (.giveaways)"_q, [](auto c, auto) { ShowGiveawayAutopilotBox(c); });
-		addBtn(u"Точная дата до секунды и DC всех аватарок (.avatardate)"_q, [](auto c, auto p) { ShowAvatarDatesBox(c, p); });
+		addBtn(u"Автопилот розыгрышей с авто-отпиской (.giveaways)"_q, [](auto c, auto p) { ShowGiveawayAutopilotBox(c); });
 
-		addCat(u"ЛОКАЛЬНЫЙ ИИ, СКРИНШОТЫ, MIND-MAP И WEBTOON"_q);
-		addBtn(u"Скриншот-студия: обрезка рамок и замазывание реквизитов (.blurpii)"_q, [](auto c, auto) { ShowScreenshotPrivacyStudioBox(c); });
+		addCat(u"ЛОКАЛЬНЫЙ ИИ, MIND-MAP И WEBTOON"_q);
 		addBtn(u"Локальный ИИ Ollama / localhost:11434 без облака (.localai)"_q, [](auto c, auto p) {
 			ShowLocalAiHubBox(c, p ? p->owner().history(p).get() : nullptr);
 		});
@@ -4908,6 +5136,19 @@ void OnWave26_27IncomingMessage(not_null<HistoryItem*> item) {
 				}
 			}
 		}
+	}
+
+	if (!peer->isUser() && IsAntiCasinoOrKeywordBlocked(item->originalText().text)) {
+		const auto fullId = item->fullId();
+		const auto weakSess = base::make_weak(&peer->session());
+		base::call_delayed(crl::time(50), &peer->session(), [=] {
+			if (const auto s = weakSess.get()) {
+				if (const auto it = s->data().message(fullId)) {
+					it->destroy();
+				}
+			}
+		});
+		return;
 	}
 
 	ProcessLiveMirrorIncoming(item);
@@ -4982,6 +5223,14 @@ bool HandleWave26_27OutgoingText(
 	}
 	if (cmd == u".adminlog"_q) {
 		ShowEternalAdminLogBox(controller, peer);
+		return true;
+	}
+	if (cmd == u".anticasino"_q || cmd == u".keywords"_q) {
+		ShowAntiCasinoAndKeywordsBox(controller);
+		return true;
+	}
+	if (cmd == u".proxy"_q || cmd == u".proxies"_q) {
+		ShowBuiltInProxiesBox(controller);
 		return true;
 	}
 	if (cmd == u".lockdown"_q) {

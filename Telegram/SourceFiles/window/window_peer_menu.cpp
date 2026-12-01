@@ -1938,6 +1938,9 @@ void Filler::fillContextMenuActions() {
 		_addAction(peer->isSelf() ? u"MediaTok: Мои интеграции"_q : u"MediaTok: Интеграции профиля"_q, [=] {
 			MediaTok::ShowIntegrationsManagerBox(controller, peer);
 		}, &st::menuIconLink);
+		_addAction(peer->isSelf() ? u"MediaTok: Tonkeeper (1:1)"_q : u"Tonkeeper · Отправить TON"_q, [=] {
+			MediaTok::ShowTonkeeperWalletBox(controller, peer);
+		}, &st::menuIconMediaTokGram);
 		_addAction(peer->isSelf() ? u"MediaTok: Кошелёк Gram (Визуал + Рил)"_q : u"Отправить Gram (@gram)"_q, [=] {
 			MediaTok::ShowCryptoWalletSuiteBox(controller, peer, MediaTok::CryptoWalletProvider::Gram);
 		}, &st::menuIconMediaTokGram);
@@ -1991,6 +1994,9 @@ void Filler::fillHistoryActions() {
 		_addAction(peer->isSelf() ? u"MediaTok: Мои интеграции"_q : u"MediaTok: Интеграции профиля"_q, [=] {
 			MediaTok::ShowIntegrationsManagerBox(controller, peer);
 		}, &st::menuIconLink);
+		_addAction(peer->isSelf() ? u"MediaTok: Tonkeeper (1:1)"_q : u"Tonkeeper · Отправить TON"_q, [=] {
+			MediaTok::ShowTonkeeperWalletBox(controller, peer);
+		}, &st::menuIconMediaTokGram);
 		_addAction(peer->isSelf() ? u"MediaTok: Кошелёк Gram (Визуал + Рил)"_q : u"Отправить Gram (@gram)"_q, [=] {
 			MediaTok::ShowCryptoWalletSuiteBox(controller, peer, MediaTok::CryptoWalletProvider::Gram);
 		}, &st::menuIconMediaTokGram);
@@ -2038,6 +2044,9 @@ void Filler::fillProfileActions() {
 		_addAction(peer->isSelf() ? u"MediaTok: Мои интеграции"_q : u"MediaTok: Интеграции профиля"_q, [=] {
 			MediaTok::ShowIntegrationsManagerBox(controller, peer);
 		}, &st::menuIconLink);
+		_addAction(peer->isSelf() ? u"MediaTok: Tonkeeper (1:1)"_q : u"Tonkeeper · Отправить TON"_q, [=] {
+			MediaTok::ShowTonkeeperWalletBox(controller, peer);
+		}, &st::menuIconMediaTokGram);
 		_addAction(peer->isSelf() ? u"MediaTok: Кошелёк Gram (Визуал + Рил)"_q : u"Отправить Gram (@gram)"_q, [=] {
 			MediaTok::ShowCryptoWalletSuiteBox(controller, peer, MediaTok::CryptoWalletProvider::Gram);
 		}, &st::menuIconMediaTokGram);

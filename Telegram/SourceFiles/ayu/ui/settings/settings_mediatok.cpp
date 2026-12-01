@@ -575,81 +575,56 @@ void BuildFontsSection(SectionBuilder &builder) {
 
 void BuildAutoUpdateSection(SectionBuilder &builder) {
 	const auto controller = builder.controller();
-	const auto autoRefresh = std::make_shared<rpl::event_stream<>>();
 
-	builder.addSubsectionTitle(rpl::single(u"Автообновление MediaTok"_q));
+	builder.addSubsectionTitle(rpl::single(u"MediaTok"_q));
 
 	builder.addButton({
-		.id = u"mediatok/autoUpdateToggle"_q,
-		.title = rpl::single(u"Автопроверка обновлений при запуске"_q),
+		.id = u"mediatok/updateCenter"_q,
+		.title = rpl::single(u"Обновление"_q),
 		.icon = { &st::menuIconRestore },
-		.label = autoRefresh->events_starting_with({}) | rpl::map([] {
-			return MediaTok::AutoUpdateEnabled() ? u"Вкл"_q : u"Выкл"_q;
-		}),
+		.label = rpl::single(u"#%1"_q.arg(MediaTok::CurrentWindowsBuildNumber())),
 		.onClick = [=] {
-			const bool next = !MediaTok::AutoUpdateEnabled();
-			MediaTok::SetAutoUpdateEnabled(next);
-			autoRefresh->fire({});
 			if (controller) {
-				controller->showToast(next
-					? u"MediaTok: автопроверка обновлений включена"_q
-					: u"MediaTok: автопроверка обновлений выключена"_q);
+				MediaTok::ShowUpdateCenterBox(controller);
 			}
 		},
 	});
 
 	builder.addButton({
-		.id = u"mediatok/silentAutoUpdateToggle"_q,
-		.title = rpl::single(u"Тихая автообнова (ставить само без вопроса)"_q),
-		.icon = { &st::menuIconRestore },
-		.label = autoRefresh->events_starting_with({}) | rpl::map([] {
-			return MediaTok::SilentAutoUpdateEnabled() ? u"Вкл"_q : u"Выкл"_q;
-		}),
+		.id = u"mediatok/tonkeeperWallet"_q,
+		.title = rpl::single(u"Tonkeeper"_q),
+		.icon = { &st::menuIconMediaTokGram },
+		.label = rpl::single(u"Кошелёк"_q),
 		.onClick = [=] {
-			const bool next = !MediaTok::SilentAutoUpdateEnabled();
-			MediaTok::SetSilentAutoUpdateEnabled(next);
-			autoRefresh->fire({});
 			if (controller) {
-				controller->showToast(next
-					? u"MediaTok: тихая автообнова включена (обновится само при запуске)"_q
-					: u"MediaTok: перед обновлением будет спрашивать подтверждение"_q);
+				MediaTok::ShowTonkeeperWalletBox(controller, nullptr);
 			}
 		},
 	});
 
 	builder.addButton({
-		.id = u"mediatok/checkWinUpdate"_q,
-		.title = rpl::single(u"Проверить и установить обновление Windows"_q),
-		.icon = { &st::menuIconPremium },
-		.label = rpl::single(
-			u"win-release-%1"_q.arg(MediaTok::CurrentWindowsBuildNumber())),
+		.id = u"mediatok/antiCasinoKeywords"_q,
+		.title = rpl::single(u"Анти-Казино и Фильтр слов"_q),
+		.icon = { &st::menuIconDelete },
 		.onClick = [=] {
 			if (controller) {
-				MediaTok::CheckForUpdates(controller, false);
+				MediaTok::ShowAntiCasinoAndKeywordsBox(controller);
 			}
 		},
 	});
 
 	builder.addButton({
-		.id = u"mediatok/copyIosEsignSource"_q,
-		.title = rpl::single(u"Источник ESign для iPhone (скопировать apps.json)"_q),
+		.id = u"mediatok/builtInProxies"_q,
+		.title = rpl::single(u"Встроенные прокси"_q),
 		.icon = { &st::menuIconLink },
-		.label = rpl::single(u"ESign"_q),
+		.label = rpl::single(u"1 клик"_q),
 		.onClick = [=] {
-			if (auto *cb = QGuiApplication::clipboard()) {
-				cb->setText(
-					u"https://github.com/ownersavesociety/MediaTok-iOS/releases/latest/download/apps.json"_q);
-			}
 			if (controller) {
-				controller->showToast(
-					u"Ссылка источника ESign (apps.json) скопирована — добавь в ESign → AppStore → App Source → +"_q);
+				MediaTok::ShowBuiltInProxiesBox(controller);
 			}
 		},
 	});
 
-	builder.addSkip();
-	builder.addDividerText(rpl::single(
-		u"На Windows MediaTok сам скачивает свежий релиз с GitHub, проверяет SHA-256 и перезапускает MediaTok.exe без потери tdata. На iPhone добавь ссылку apps.json в ESign один раз для обновлений в 1 тап."_q));
 	builder.addSkip();
 }
 

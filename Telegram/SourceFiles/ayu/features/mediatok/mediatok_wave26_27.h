@@ -149,5 +149,10 @@ void ShowSessionLockdownBox(
 	not_null<Window::SessionController*> controller);
 void ShowGiveawayAutopilotBox(
 	not_null<Window::SessionController*> controller);
+void ShowAntiCasinoAndKeywordsBox(
+	not_null<Window::SessionController*> controller);
+void ShowBuiltInProxiesBox(
+	not_null<Window::SessionController*> controller);
+[[nodiscard]] bool IsAntiCasinoOrKeywordBlocked(const QString &text);
 
 } // namespace MediaTok

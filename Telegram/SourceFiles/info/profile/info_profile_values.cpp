@@ -39,6 +39,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ayu/ayu_settings.h"
 #include "ayu/features/mediatok/mediatok_features.h"
 
+#include <QtCore/QRegularExpression>
+
 namespace Info {
 namespace Profile {
 namespace {
@@ -159,14 +161,37 @@ rpl::producer<TextWithEntities> PhoneValue(not_null<UserData*> user) {
 		AyuSettings::getInstance().customPhoneValue(),
 		AyuSettings::getInstance().visualProfilesRevisionValue()
 	) | rpl::map([=](auto, const QString &customPhone, int) {
+		const auto formatVisualPhones = [](const QString &raw) -> QString {
+			const auto parts = raw.split(
+				QRegularExpression(u"[\\r\\n,|;]+"_q),
+				Qt::SkipEmptyParts);
+			QStringList cleaned;
+			for (const auto &p : parts) {
+				const auto t = p.trimmed();
+				if (!t.isEmpty()) cleaned << t;
+			}
+			if (cleaned.size() <= 1) {
+				return raw.trimmed();
+			}
+			const auto mainNum = cleaned.first();
+			cleaned.removeFirst();
+			QString extraJoined;
+			if (cleaned.size() == 1) {
+				extraJoined = cleaned.first();
+			} else {
+				const auto last = cleaned.takeLast();
+				extraJoined = cleaned.join(u", "_q) + u" и "_q + last;
+			}
+			return mainNum + u"\nА также "_q + extraJoined;
+		};
 		if (const auto ov = AyuSettings::getInstance().visualProfilePtr(
 				MediaTok::VisualDialogId(user))) {
 			if (!ov->phone.isEmpty()) {
-				return tr::marked(ov->phone);
+				return tr::marked(formatVisualPhones(ov->phone));
 			}
 		}
 		if (user->isSelf() && !customPhone.trimmed().isEmpty()) {
-			return tr::marked(customPhone.trimmed());
+			return tr::marked(formatVisualPhones(customPhone));
 		}
 		return tr::marked(Ui::FormatPhone(user->phone()));
 	});

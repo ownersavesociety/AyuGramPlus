@@ -55,9 +55,20 @@
 #include <QtGui/QClipboard>
 #include <QtGui/QDesktopServices>
 #include <QtGui/QGuiApplication>
+#include <QtGui/QPainter>
+#include <QtGui/QPainterPath>
+#include <QtGui/QPixmap>
 #include <QtNetwork/QNetworkAccessManager>
 #include <QtNetwork/QNetworkReply>
 #include <QtNetwork/QNetworkRequest>
+#include <QtWidgets/QDialog>
+#include <QtWidgets/QFrame>
+#include <QtWidgets/QHBoxLayout>
+#include <QtWidgets/QLabel>
+#include <QtWidgets/QLineEdit>
+#include <QtWidgets/QPushButton>
+#include <QtWidgets/QScrollArea>
+#include <QtWidgets/QVBoxLayout>
 
 #include <algorithm>
 #include <array>
@@ -1504,7 +1515,17 @@ void ShowCryptoWalletsHubBox(
 
 		box->verticalLayout()->add(object_ptr<Ui::SettingsButton>(
 			box,
-			rpl::single(u"💎 Кошелёк Gram @gram (Визуал + Рил On-Chain)"_q),
+			rpl::single(u"Tonkeeper — Нативный кошелёк 1:1 (TonAPI v2 + Визуал)"_q),
+			st::infoProfileButton))->setClickedCallback([=, b = QPointer<Ui::GenericBox>(box.get())] {
+			if (b) b->closeBox();
+			if (const auto c = weakCtrl.get()) {
+				ShowTonkeeperWalletBox(c, c->session().data().peerLoaded(targetPeerId));
+			}
+		});
+
+		box->verticalLayout()->add(object_ptr<Ui::SettingsButton>(
+			box,
+			rpl::single(u"Кошелёк Gram @gram (Визуал + Рил On-Chain)"_q),
 			st::infoProfileButton))->setClickedCallback([=, b = QPointer<Ui::GenericBox>(box.get())] {
 			openProvider(CryptoWalletProvider::Gram, b);
 		});
@@ -1891,7 +1912,441 @@ void ShowCryptoWalletSuiteBox(
 	}));
 }
 
-// MARK: - Outgoing Chat Commands (.gram, .send, .cryptobot, .xrocket, .wallets)
+// MARK: - Native 1:1 Dark Tonkeeper Wallet UI (TonAPI v2 + Visual Mode)
+
+namespace {
+
+[[nodiscard]] QPixmap MakeTonkeeperBadgePixmap(int size, const QColor &bg, const QString &kind) {
+	QPixmap pm(size, size);
+	pm.fill(Qt::transparent);
+	QPainter p(&pm);
+	p.setRenderHint(QPainter::Antialiasing, true);
+	p.setPen(Qt::NoPen);
+	p.setBrush(bg);
+	p.drawEllipse(0, 0, size, size);
+
+	const qreal s = qreal(size);
+	if (kind == u"ton"_q) {
+		QPainterPath crystal;
+		crystal.moveTo(s * 0.50, s * 0.22);
+		crystal.lineTo(s * 0.78, s * 0.40);
+		crystal.lineTo(s * 0.50, s * 0.80);
+		crystal.lineTo(s * 0.22, s * 0.40);
+		crystal.closeSubpath();
+		p.setBrush(QColor(255, 255, 255, 240));
+		p.drawPath(crystal);
+		p.setPen(QPen(bg, std::max(1.2, s * 0.04)));
+		p.drawLine(QPointF(s * 0.50, s * 0.22), QPointF(s * 0.50, s * 0.80));
+		p.drawLine(QPointF(s * 0.22, s * 0.40), QPointF(s * 0.78, s * 0.40));
+	} else if (kind == u"usdt"_q) {
+		p.setPen(QColor(255, 255, 255));
+		QFont f = p.font();
+		f.setPixelSize(int(s * 0.48));
+		f.setBold(true);
+		p.setFont(f);
+		p.drawText(QRect(0, 0, size, size), Qt::AlignCenter, u"₮"_q);
+	} else if (kind == u"gram"_q) {
+		QPainterPath tri;
+		tri.moveTo(s * 0.50, s * 0.22);
+		tri.lineTo(s * 0.76, s * 0.72);
+		tri.lineTo(s * 0.24, s * 0.72);
+		tri.closeSubpath();
+		p.setBrush(QColor(255, 255, 255, 240));
+		p.drawPath(tri);
+	} else {
+		QPainterPath inv;
+		inv.moveTo(s * 0.26, s * 0.30);
+		inv.lineTo(s * 0.74, s * 0.30);
+		inv.lineTo(s * 0.50, s * 0.76);
+		inv.closeSubpath();
+		p.setBrush(QColor(16, 22, 31));
+		p.drawPath(inv);
+	}
+	return pm;
+}
+
+[[nodiscard]] QString ShortTonAddress(const QString &addr) {
+	const auto t = addr.trimmed();
+	if (t.size() <= 14) {
+		return t.isEmpty() ? u"UQBx7m...k9P1A"_q : t;
+	}
+	return t.left(6) + u"..."_q + t.right(5);
+}
+
+[[nodiscard]] QString FormatUsdPretty(double v) {
+	return u"$%1"_q.arg(QString::number(v, 'f', 2));
+}
+
+[[nodiscard]] QString FormatRubPretty(double v) {
+	return u"%1 ₽"_q.arg(QString::number(v, 'f', 0));
+}
+
+} // namespace
+
+void ShowTonkeeperWalletBox(
+		not_null<Window::SessionController*> controller,
+		PeerData *peer) {
+	const auto weakCtrl = base::make_weak(controller);
+	const auto targetPeerId = peer ? peer->id : controller->session().user()->id;
+
+	auto *dlg = new QDialog(controller->widget());
+	dlg->setAttribute(Qt::WA_DeleteOnClose);
+	dlg->setWindowTitle(u"Tonkeeper · MediaTok"_q);
+	dlg->resize(410, 660);
+	dlg->setStyleSheet(
+		u"QDialog { background: #10161F; color: #F5F7FA; }"
+		"QScrollArea { background: transparent; border: none; }"
+		"QWidget#tkScrollBody { background: #10161F; }"
+		"QFrame#tkCard { background: #1D2633; border-radius: 14px; border: 1px solid #263345; }"
+		"QPushButton#tkPill { background: #1D2633; color: #8FA3BF; border: 1px solid #263345; border-radius: 13px; padding: 5px 14px; font-size: 12px; font-weight: 600; }"
+		"QPushButton#tkPill:hover { border-color: #45AEF5; color: #FFFFFF; }"
+		"QPushButton#tkAction { background: #1D2633; color: #45AEF5; border: 1px solid #263345; border-radius: 22px; font-size: 17px; font-weight: 700; min-width: 44px; max-width: 44px; min-height: 44px; max-height: 44px; }"
+		"QPushButton#tkAction:hover { background: #243244; border-color: #45AEF5; }"
+		"QPushButton#tkPrimary { background: #45AEF5; color: #FFFFFF; border: none; border-radius: 11px; padding: 9px 16px; font-size: 13px; font-weight: 700; }"
+		"QPushButton#tkPrimary:hover { background: #5BB9F7; }"_q);
+
+	struct TkState {
+		QString address;
+		bool useRealTonApi = false;
+		bool showRub = false;
+		double ton = 1240.5;
+		double usdt = 3500.0;
+		double gram = 250000.0;
+		double notcoin = 48000.0;
+		QString liveStatus = u"Визуальный режим"_q;
+	};
+	auto st = std::make_shared<TkState>();
+	{
+		const auto cfg = LoadWalletsConfig();
+		const auto tk = cfg.value(u"tonkeeper"_q).toObject();
+		st->address = tk.value(u"address"_q).toString(
+			cfg.value(u"onchainAddress"_q).toString(
+				u"UQD47093oX5Xhb0xuk2lCr2RhS8rj-vul61u4W2UH5ORmK9A"_q));
+		st->useRealTonApi = tk.value(u"useRealTonApi"_q).toBool(false);
+		st->ton = tk.value(u"ton"_q).toDouble(1240.5);
+		st->usdt = tk.value(u"usdt"_q).toDouble(3500.0);
+		st->gram = tk.value(u"gram"_q).toDouble(250000.0);
+		st->notcoin = tk.value(u"notcoin"_q).toDouble(48000.0);
+		st->liveStatus = st->useRealTonApi ? u"TonAPI v2"_q : u"Визуальный режим"_q;
+	}
+
+	auto *outer = new QVBoxLayout(dlg);
+	outer->setContentsMargins(0, 0, 0, 0);
+	auto *scroll = new QScrollArea(dlg);
+	scroll->setWidgetResizable(true);
+	auto *body = new QWidget(scroll);
+	body->setObjectName(u"tkScrollBody"_q);
+	auto *lay = new QVBoxLayout(body);
+	lay->setContentsMargins(18, 18, 18, 18);
+	lay->setSpacing(12);
+	scroll->setWidget(body);
+	outer->addWidget(scroll);
+
+	// Top header row
+	auto *topRow = new QHBoxLayout();
+	auto *logoLbl = new QLabel(body);
+	logoLbl->setPixmap(MakeTonkeeperBadgePixmap(28, QColor(0x45, 0xAE, 0xF5), u"ton"_q));
+	auto *titleLbl = new QLabel(u"Tonkeeper"_q, body);
+	titleLbl->setStyleSheet(u"font-size: 17px; font-weight: 700; color: #FFFFFF;"_q);
+	auto *settingsBtn = new QPushButton(u"Настройки"_q, body);
+	settingsBtn->setObjectName(u"tkPill"_q);
+	topRow->addWidget(logoLbl);
+	topRow->addWidget(titleLbl);
+	topRow->addStretch(1);
+	topRow->addWidget(settingsBtn);
+	lay->addLayout(topRow);
+
+	// Copyable address pill
+	auto *addrRow = new QHBoxLayout();
+	addrRow->addStretch(1);
+	auto *addrPill = new QPushButton(ShortTonAddress(st->address), body);
+	addrPill->setObjectName(u"tkPill"_q);
+	addrRow->addWidget(addrPill);
+	addrRow->addStretch(1);
+	lay->addLayout(addrRow);
+
+	// Hero balance
+	auto *heroBtn = new QPushButton(body);
+	heroBtn->setFlat(true);
+	heroBtn->setCursor(Qt::PointingHandCursor);
+	heroBtn->setStyleSheet(u"QPushButton { background: transparent; border: none; color: #FFFFFF; font-size: 34px; font-weight: 800; padding: 6px 0 0 0; }"_q);
+	lay->addWidget(heroBtn, 0, Qt::AlignHCenter);
+
+	auto *subHeroLbl = new QLabel(body);
+	subHeroLbl->setAlignment(Qt::AlignCenter);
+	subHeroLbl->setStyleSheet(u"font-size: 13px; font-weight: 600; color: #45AEF5; padding-bottom: 6px;"_q);
+	lay->addWidget(subHeroLbl);
+
+	// 4 circular action buttons
+	auto *actRow = new QHBoxLayout();
+	actRow->setSpacing(18);
+	actRow->addStretch(1);
+	auto makeActionCol = [&](const QString &glyph, const QString &caption, auto onClick) {
+		auto *col = new QVBoxLayout();
+		col->setSpacing(6);
+		auto *btn = new QPushButton(glyph, body);
+		btn->setObjectName(u"tkAction"_q);
+		btn->setCursor(Qt::PointingHandCursor);
+		auto *cap = new QLabel(caption, body);
+		cap->setAlignment(Qt::AlignCenter);
+		cap->setStyleSheet(u"font-size: 11px; color: #8FA3BF; font-weight: 600;"_q);
+		col->addWidget(btn, 0, Qt::AlignHCenter);
+		col->addWidget(cap, 0, Qt::AlignHCenter);
+		QObject::connect(btn, &QPushButton::clicked, dlg, onClick);
+		actRow->addLayout(col);
+	};
+
+	// Asset value labels (updated dynamically)
+	auto *tonAmtLbl = new QLabel(body);
+	auto *tonFiatLbl = new QLabel(body);
+	auto *usdtAmtLbl = new QLabel(body);
+	auto *usdtFiatLbl = new QLabel(body);
+	auto *gramAmtLbl = new QLabel(body);
+	auto *gramFiatLbl = new QLabel(body);
+	auto *notAmtLbl = new QLabel(body);
+	auto *notFiatLbl = new QLabel(body);
+
+	const auto refreshUi = [=] {
+		const auto tonR = RateForAsset(u"TON"_q);
+		const auto usdtR = RateForAsset(u"USDT"_q);
+		const auto gramR = RateForAsset(u"GRAM"_q);
+		const auto notR = RateForAsset(u"NOT"_q);
+
+		const double tonUsd = st->ton * tonR.usd;
+		const double usdtUsd = st->usdt * usdtR.usd;
+		const double gramUsd = st->gram * gramR.usd;
+		const double notUsd = st->notcoin * notR.usd;
+		const double totalUsd = tonUsd + usdtUsd + gramUsd + notUsd;
+		const double totalRub = st->ton * tonR.rub + st->usdt * usdtR.rub
+			+ st->gram * gramR.rub + st->notcoin * notR.rub;
+
+		addrPill->setText(ShortTonAddress(st->address));
+		heroBtn->setText(st->showRub ? FormatRubPretty(totalRub) : FormatUsdPretty(totalUsd));
+		subHeroLbl->setText(u"%1 TON · %2"_q
+			.arg(QString::number(st->ton, 'f', 2), st->liveStatus));
+
+		tonAmtLbl->setText(u"%1 TON"_q.arg(QString::number(st->ton, 'f', 2)));
+		tonFiatLbl->setText(st->showRub ? FormatRubPretty(st->ton * tonR.rub) : FormatUsdPretty(tonUsd));
+
+		usdtAmtLbl->setText(u"%1 USDT"_q.arg(QString::number(st->usdt, 'f', 2)));
+		usdtFiatLbl->setText(st->showRub ? FormatRubPretty(st->usdt * usdtR.rub) : FormatUsdPretty(usdtUsd));
+
+		gramAmtLbl->setText(u"%1 GRAM"_q.arg(QString::number(st->gram, 'f', 0)));
+		gramFiatLbl->setText(st->showRub ? FormatRubPretty(st->gram * gramR.rub) : FormatUsdPretty(gramUsd));
+
+		notAmtLbl->setText(u"%1 NOT"_q.arg(QString::number(st->notcoin, 'f', 0)));
+		notFiatLbl->setText(st->showRub ? FormatRubPretty(st->notcoin * notR.rub) : FormatUsdPretty(notUsd));
+	};
+
+	const auto saveTkState = [=] {
+		MutateWalletsConfig([&](QJsonObject &root) {
+			QJsonObject tk;
+			tk.insert(u"address"_q, st->address);
+			tk.insert(u"useRealTonApi"_q, st->useRealTonApi);
+			tk.insert(u"ton"_q, st->ton);
+			tk.insert(u"usdt"_q, st->usdt);
+			tk.insert(u"gram"_q, st->gram);
+			tk.insert(u"notcoin"_q, st->notcoin);
+			root.insert(u"tonkeeper"_q, tk);
+			if (!st->address.isEmpty()) {
+				root.insert(u"onchainAddress"_q, st->address);
+			}
+		});
+	};
+
+	const auto fetchTonApi = [=, dlgGuard = QPointer<QDialog>(dlg)] {
+		if (!st->useRealTonApi || st->address.trimmed().size() < 20) {
+			st->liveStatus = u"Визуальный режим"_q;
+			if (dlgGuard) refreshUi();
+			return;
+		}
+		st->liveStatus = u"Синхронизация TonAPI v2..."_q;
+		if (dlgGuard) refreshUi();
+		const auto addr = QUrl::toPercentEncoding(st->address.trimmed());
+		QNetworkRequest req(QUrl(u"https://tonapi.io/v2/accounts/%1"_q.arg(QString::fromUtf8(addr))));
+		req.setHeader(QNetworkRequest::UserAgentHeader, u"MediaTok-Tonkeeper/1.0"_q);
+		QPointer<QNetworkReply> r = WalletNet().get(req);
+		QObject::connect(r, &QNetworkReply::finished, [r, st, dlgGuard, refreshUi, saveTkState] {
+			if (!r) return;
+			const auto data = r->readAll();
+			const auto err = r->error();
+			r->deleteLater();
+			if (!dlgGuard) return;
+			if (err == QNetworkReply::NoError) {
+				const auto doc = QJsonDocument::fromJson(data);
+				if (doc.isObject()) {
+					const double nano = doc.object().value(u"balance"_q).toDouble(0.0);
+					st->ton = nano / 1e9;
+					st->liveStatus = u"TonAPI v2 (Live)"_q;
+					saveTkState();
+				}
+			} else {
+				st->liveStatus = u"TonAPI оффлайн"_q;
+			}
+			refreshUi();
+		});
+	};
+
+	makeActionCol(u"↑"_q, u"Отправить"_q, [=] {
+		if (const auto c = weakCtrl.get()) {
+			c->show(Box([=](not_null<Ui::GenericBox*> sbox) {
+				sbox->setTitle(rpl::single(u"Tonkeeper · Отправить TON"_q));
+				const auto toF = sbox->addRow(object_ptr<Ui::InputField>(
+					sbox, st::defaultInputField, rpl::single(u"TON-адрес получателя (UQ.../EQ...)"_q), QString()));
+				const auto amtF = sbox->addRow(object_ptr<Ui::InputField>(
+					sbox, st::defaultInputField, rpl::single(u"Сумма TON"_q), u"10"_q));
+				const auto memoF = sbox->addRow(object_ptr<Ui::InputField>(
+					sbox, st::defaultInputField, rpl::single(u"Комментарий (необязательно)"_q), QString()));
+				sbox->addButton(rpl::single(u"Отправить (ton://transfer)"_q), [=] {
+					const auto to = toF->getLastText().trimmed();
+					const double amt = amtF->getLastText().trimmed().replace(',', '.').toDouble();
+					const auto memo = memoF->getLastText().trimmed();
+					if (to.isEmpty()) return;
+					QUrl url(u"ton://transfer/%1"_q.arg(to));
+					QUrlQuery q;
+					if (amt > 0.0) {
+						q.addQueryItem(u"amount"_q, QString::number(qint64(std::llround(amt * 1e9))));
+					}
+					if (!memo.isEmpty()) {
+						q.addQueryItem(u"text"_q, memo);
+					}
+					url.setQuery(q);
+					QDesktopServices::openUrl(url);
+					sbox->closeBox();
+				});
+				sbox->addLeftButton(rpl::single(u"Отмена"_q), [=] { sbox->closeBox(); });
+			}));
+		}
+	});
+	makeActionCol(u"↓"_q, u"Получить"_q, [=] {
+		if (auto *cb = QGuiApplication::clipboard()) {
+			cb->setText(st->address);
+		}
+		if (const auto c = weakCtrl.get()) {
+			c->showToast(u"TON-адрес скопирован: %1"_q.arg(ShortTonAddress(st->address)));
+		}
+	});
+	makeActionCol(u"⇄"_q, u"Обмен"_q, [=] {
+		st->showRub = !st->showRub;
+		refreshUi();
+	});
+	makeActionCol(u"↻"_q, u"Обновить"_q, [=] {
+		RefreshCoinGeckoRatesAsync([dlgGuard = QPointer<QDialog>(dlg), refreshUi](const WalletPriceTable &) {
+			if (dlgGuard) refreshUi();
+		});
+		fetchTonApi();
+	});
+	actRow->addStretch(1);
+	lay->addLayout(actRow);
+
+	// 4 Asset Cards
+	auto addAssetCard = [&](const QString &name, const QColor &badgeColor, const QString &badgeKind, QLabel *amtLbl, QLabel *fiatLbl) {
+		auto *card = new QFrame(body);
+		card->setObjectName(u"tkCard"_q);
+		auto *h = new QHBoxLayout(card);
+		h->setContentsMargins(14, 12, 14, 12);
+		h->setSpacing(12);
+
+		auto *icon = new QLabel(card);
+		icon->setPixmap(MakeTonkeeperBadgePixmap(38, badgeColor, badgeKind));
+		h->addWidget(icon);
+
+		auto *leftCol = new QVBoxLayout();
+		leftCol->setSpacing(2);
+		auto *nameLbl = new QLabel(name, card);
+		nameLbl->setStyleSheet(u"font-size: 14px; font-weight: 700; color: #FFFFFF;"_q);
+		amtLbl->setParent(card);
+		amtLbl->setStyleSheet(u"font-size: 12px; color: #8FA3BF;"_q);
+		leftCol->addWidget(nameLbl);
+		leftCol->addWidget(amtLbl);
+		h->addLayout(leftCol, 1);
+
+		fiatLbl->setParent(card);
+		fiatLbl->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+		fiatLbl->setStyleSheet(u"font-size: 14px; font-weight: 700; color: #FFFFFF;"_q);
+		h->addWidget(fiatLbl);
+
+		lay->addWidget(card);
+	};
+
+	addAssetCard(u"Toncoin"_q, QColor(0x45, 0xAE, 0xF5), u"ton"_q, tonAmtLbl, tonFiatLbl);
+	addAssetCard(u"USD₮ (TON)"_q, QColor(0x26, 0xA1, 0x7B), u"usdt"_q, usdtAmtLbl, usdtFiatLbl);
+	addAssetCard(u"Gram"_q, QColor(0x2A, 0xAB, 0xEE), u"gram"_q, gramAmtLbl, gramFiatLbl);
+	addAssetCard(u"Notcoin"_q, QColor(0xE8, 0xEE, 0xF5), u"not"_q, notAmtLbl, notFiatLbl);
+
+	// Bottom quick switch to Multi-Wallets
+	auto *hubBtn = new QPushButton(u"Открыть Gram · CryptoBot · xRocket"_q, body);
+	hubBtn->setObjectName(u"tkPrimary"_q);
+	hubBtn->setCursor(Qt::PointingHandCursor);
+	QObject::connect(hubBtn, &QPushButton::clicked, dlg, [=] {
+		dlg->close();
+		if (const auto c = weakCtrl.get()) {
+			ShowCryptoWalletsHubBox(c, c->session().data().peerLoaded(targetPeerId));
+		}
+	});
+	lay->addSpacing(4);
+	lay->addWidget(hubBtn);
+	lay->addStretch(1);
+
+	QObject::connect(addrPill, &QPushButton::clicked, dlg, [=] {
+		if (auto *cb = QGuiApplication::clipboard()) {
+			cb->setText(st->address);
+		}
+		if (const auto c = weakCtrl.get()) {
+			c->showToast(u"Адрес скопирован: %1"_q.arg(ShortTonAddress(st->address)));
+		}
+	});
+	QObject::connect(heroBtn, &QPushButton::clicked, dlg, [=] {
+		st->showRub = !st->showRub;
+		refreshUi();
+	});
+	QObject::connect(settingsBtn, &QPushButton::clicked, dlg, [=, dlgGuard = QPointer<QDialog>(dlg)] {
+		if (const auto c = weakCtrl.get()) {
+			c->show(Box([=](not_null<Ui::GenericBox*> sbox) {
+				sbox->setTitle(rpl::single(u"Настройки Tonkeeper"_q));
+				const auto addrF = sbox->addRow(object_ptr<Ui::InputField>(
+					sbox, st::defaultInputField, rpl::single(u"TON-адрес (UQ.../EQ...)"_q), st->address));
+				const auto realChk = sbox->addRow(object_ptr<Ui::Checkbox>(
+					sbox, u"Подгружать реальный баланс из TonAPI v2"_q, st->useRealTonApi, st::defaultBoxCheckbox));
+				const auto tonF = sbox->addRow(object_ptr<Ui::InputField>(
+					sbox, st::defaultInputField, rpl::single(u"Визуал TON"_q), QString::number(st->ton, 'f', 2)));
+				const auto usdtF = sbox->addRow(object_ptr<Ui::InputField>(
+					sbox, st::defaultInputField, rpl::single(u"Визуал USD₮"_q), QString::number(st->usdt, 'f', 2)));
+				const auto gramF = sbox->addRow(object_ptr<Ui::InputField>(
+					sbox, st::defaultInputField, rpl::single(u"Визуал GRAM"_q), QString::number(st->gram, 'f', 0)));
+				const auto notF = sbox->addRow(object_ptr<Ui::InputField>(
+					sbox, st::defaultInputField, rpl::single(u"Визуал NOT"_q), QString::number(st->notcoin, 'f', 0)));
+				sbox->addButton(tr::lng_settings_save(), [=] {
+					st->address = addrF->getLastText().trimmed();
+					st->useRealTonApi = realChk->checked();
+					st->ton = std::max(0.0, tonF->getLastText().trimmed().replace(',', '.').toDouble());
+					st->usdt = std::max(0.0, usdtF->getLastText().trimmed().replace(',', '.').toDouble());
+					st->gram = std::max(0.0, gramF->getLastText().trimmed().replace(',', '.').toDouble());
+					st->notcoin = std::max(0.0, notF->getLastText().trimmed().replace(',', '.').toDouble());
+					st->liveStatus = st->useRealTonApi ? u"TonAPI v2"_q : u"Визуальный режим"_q;
+					saveTkState();
+					if (dlgGuard) {
+						refreshUi();
+						if (st->useRealTonApi) fetchTonApi();
+					}
+					sbox->closeBox();
+				});
+				sbox->addLeftButton(rpl::single(u"Отмена"_q), [=] { sbox->closeBox(); });
+			}));
+		}
+	});
+
+	refreshUi();
+	RefreshCoinGeckoRatesAsync([dlgGuard = QPointer<QDialog>(dlg), refreshUi](const WalletPriceTable &) {
+		if (dlgGuard) refreshUi();
+	});
+	if (st->useRealTonApi) {
+		fetchTonApi();
+	}
+	dlg->show();
+}
+
+// MARK: - Outgoing Chat Commands (.tonkeeper, .gram, .send, .cryptobot, .xrocket, .wallets)
 
 bool HandleCryptoWalletOutgoingCommand(
 		not_null<Window::SessionController*> controller,
@@ -1900,6 +2355,10 @@ bool HandleCryptoWalletOutgoingCommand(
 		const QString &rest) {
 	const auto peer = message.action.history->peer;
 
+	if (cmd == u".tonkeeper"_q || cmd == u".tk"_q) {
+		ShowTonkeeperWalletBox(controller, peer);
+		return true;
+	}
 	if (cmd == u".wallets"_q || cmd == u".wallet"_q) {
 		ShowCryptoWalletsHubBox(controller, peer);
 		return true;

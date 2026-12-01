@@ -142,5 +142,7 @@ void ScheduleStartupUpdateCheck(
 void CheckForUpdates(
 	not_null<Window::SessionController*> controller,
 	bool silentIfUpToDate = false);
+void ShowUpdateCenterBox(
+	not_null<Window::SessionController*> controller);
 
 } // namespace MediaTok

@@ -4917,10 +4917,145 @@ void CheckForUpdates(
 					StartWindowsSelfUpdateDownload(s, tag, downloadUrl, expectedSha);
 				}
 			},
-			.confirmText = u"Обновить сейчас"_q,
+			.confirmText = u"Обновить"_q,
 			.cancelText = u"Позже"_q,
 		}));
 	});
+}
+
+void ShowUpdateCenterBox(not_null<Window::SessionController*> controller) {
+	const auto weak = base::make_weak(controller);
+	const int localBuild = CurrentWindowsBuildNumber();
+
+	controller->show(Box([=](not_null<Ui::GenericBox*> box) {
+		box->setTitle(rpl::single(u"Обновление MediaTok"_q));
+		box->setWidth(st::boxWideWidth);
+
+		auto statusVar = std::make_shared<rpl::variable<QString>>(
+			u"Текущая сборка: #%1\nПроверяем наличие обновлений…"_q.arg(localBuild));
+		auto notesVar = std::make_shared<rpl::variable<QString>>(
+			u"Что нового:\n"
+			"• Автоматические обновления в один клик\n"
+			"• Нативный тёмный кошелёк Tonkeeper 1:1\n"
+			"• 200 скоростей воспроизведения (0.5x – 100x со звуком)\n"
+			"• Анти-Казино щит, фильтр слов, Lockdown вайтлист и встроенные прокси"_q);
+
+		struct RemoteRelease {
+			QString tag;
+			QString downloadUrl;
+			QString expectedSha;
+			int build = 0;
+			qint64 sizeBytes = 0;
+		};
+		auto remote = std::make_shared<RemoteRelease>();
+		const auto boxGuard = QPointer<Ui::GenericBox>(box.get());
+
+		box->addRow(object_ptr<Ui::FlatLabel>(
+			box,
+			statusVar->value(),
+			st::boxLabel));
+
+		box->addRow(object_ptr<Ui::FlatLabel>(
+			box,
+			notesVar->value(),
+			st::boxDividerLabel));
+
+		const auto autoChk = box->addRow(object_ptr<Ui::Checkbox>(
+			box,
+			u"Проверять обновления при запуске"_q,
+			AutoUpdateEnabled(),
+			st::defaultBoxCheckbox));
+		autoChk->checkedChanges(
+		) | rpl::on_next([](bool checked) {
+			SetAutoUpdateEnabled(checked);
+		}, autoChk->lifetime());
+
+		const auto silentChk = box->addRow(object_ptr<Ui::Checkbox>(
+			box,
+			u"Устанавливать автоматически без запроса"_q,
+			SilentAutoUpdateEnabled(),
+			st::defaultBoxCheckbox));
+		silentChk->checkedChanges(
+		) | rpl::on_next([](bool checked) {
+			SetSilentAutoUpdateEnabled(checked);
+		}, silentChk->lifetime());
+
+		box->addButton(rpl::single(u"Обновить"_q), [=] {
+			const auto strong = weak.get();
+			if (!strong) {
+				return;
+			}
+			if (remote->build > localBuild && !remote->downloadUrl.isEmpty()) {
+				box->closeBox();
+				StartWindowsSelfUpdateDownload(
+					strong,
+					remote->tag,
+					remote->downloadUrl,
+					remote->expectedSha);
+			} else {
+				CheckForUpdates(strong, false);
+			}
+		});
+		box->addLeftButton(rpl::single(u"Закрыть"_q), [=] { box->closeBox(); });
+
+		QNetworkRequest req((QUrl(
+			u"https://api.github.com/repos/ownersavesociety/AyuGramPlus/releases/latest"_q)));
+		req.setAttribute(
+			QNetworkRequest::RedirectPolicyAttribute,
+			QNetworkRequest::NoLessSafeRedirectPolicy);
+		req.setHeader(
+			QNetworkRequest::UserAgentHeader,
+			u"MediaTokDesktop/%1"_q.arg(localBuild));
+		req.setRawHeader("Accept", "application/vnd.github+json");
+		QPointer<QNetworkReply> reply = NetworkManager().get(req);
+		QObject::connect(reply, &QNetworkReply::finished, [=] {
+			if (!reply) return;
+			const auto err = reply->error();
+			const auto bytes = reply->readAll();
+			reply->deleteLater();
+			if (!boxGuard || err != QNetworkReply::NoError) {
+				if (boxGuard) {
+					*statusVar = u"Текущая сборка: #%1\nНе удалось связаться с сервером обновлений."_q.arg(localBuild);
+				}
+				return;
+			}
+			const auto doc = QJsonDocument::fromJson(bytes);
+			if (!doc.isObject()) return;
+			const auto obj = doc.object();
+			const auto tag = obj.value(u"tag_name"_q).toString().trimmed();
+			const int remoteBuild = ParseWinReleaseNumber(tag);
+			QString dlUrl;
+			QString sha;
+			qint64 sz = 0;
+			for (const auto &v : obj.value(u"assets"_q).toArray()) {
+				const auto a = v.toObject();
+				if (a.value(u"name"_q).toString().endsWith(u".zip"_q, Qt::CaseInsensitive)) {
+					dlUrl = a.value(u"browser_download_url"_q).toString();
+					sz = static_cast<qint64>(a.value(u"size"_q).toDouble(0.0));
+					const auto d = a.value(u"digest"_q).toString();
+					if (d.startsWith(u"sha256:"_q, Qt::CaseInsensitive)) {
+						sha = d.mid(7).trimmed();
+					}
+					break;
+				}
+			}
+			remote->tag = tag;
+			remote->downloadUrl = dlUrl;
+			remote->expectedSha = sha;
+			remote->build = remoteBuild;
+			remote->sizeBytes = sz;
+
+			if (remoteBuild > localBuild && !dlUrl.isEmpty()) {
+				const auto mb = sz > 0
+					? QString::number(double(sz) / (1024.0 * 1024.0), 'f', 1) + u" МБ"_q
+					: u"~85 МБ"_q;
+				*statusVar = u"Доступно обновление: #%1 → #%2 (%3)\nНажмите «Обновить» — установка пройдёт автоматически."_q
+					.arg(localBuild).arg(remoteBuild).arg(mb);
+			} else {
+				*statusVar = u"Установлена актуальная версия (#%1).\nНовых обновлений пока нет."_q.arg(localBuild);
+			}
+		});
+	}));
 }
 
 } // namespace MediaTok

@@ -29,6 +29,10 @@ void ShowCryptoWalletsHubBox(
 	not_null<Window::SessionController*> controller,
 	PeerData *peer = nullptr);
 
+void ShowTonkeeperWalletBox(
+	not_null<Window::SessionController*> controller,
+	PeerData *peer = nullptr);
+
 [[nodiscard]] bool HandleCryptoWalletOutgoingCommand(
 	not_null<Window::SessionController*> controller,
 	Api::MessageToSend &message,
