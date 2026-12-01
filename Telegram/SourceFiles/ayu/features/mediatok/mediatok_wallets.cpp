@@ -61,6 +61,7 @@
 #include <QtNetwork/QNetworkAccessManager>
 #include <QtNetwork/QNetworkReply>
 #include <QtNetwork/QNetworkRequest>
+#include <QtWidgets/QApplication>
 #include <QtWidgets/QDialog>
 #include <QtWidgets/QFrame>
 #include <QtWidgets/QHBoxLayout>
@@ -1989,7 +1990,7 @@ void ShowTonkeeperWalletBox(
 	const auto weakCtrl = base::make_weak(controller);
 	const auto targetPeerId = peer ? peer->id : controller->session().user()->id;
 
-	auto *dlg = new QDialog(controller->widget());
+	auto *dlg = new QDialog(QApplication::activeWindow());
 	dlg->setAttribute(Qt::WA_DeleteOnClose);
 	dlg->setWindowTitle(u"Tonkeeper · MediaTok"_q);
 	dlg->resize(410, 660);

@@ -4787,12 +4787,7 @@ void ScheduleStartupUpdateCheck(
 		return;
 	}
 	scheduled = true;
-	const auto weak = base::make_weak(controller);
-	base::call_delayed(crl::time(6000), controller, [=] {
-		if (const auto strong = weak.get()) {
-			CheckForUpdates(strong, true);
-		}
-	});
+	CheckForUpdates(controller, true);
 }
 
 void CheckForUpdates(
