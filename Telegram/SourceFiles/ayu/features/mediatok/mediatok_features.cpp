@@ -33,12 +33,14 @@
 #include "data/data_session.h"
 #include "data/data_types.h"
 #include "data/data_user.h"
+#include "data/data_web_page.h"
 #include "data/stickers/data_custom_emoji.h"
 #include "dialogs/dialogs_indexed_list.h"
 #include "dialogs/dialogs_main_list.h"
 #include "dialogs/dialogs_row.h"
 #include "history/history.h"
 #include "history/history_item.h"
+#include "history/history_item_components.h"
 #include "history/view/history_view_element.h"
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
@@ -81,6 +83,7 @@
 #include <QtCore/QPointer>
 #include <QtCore/QRegularExpression>
 #include <QtCore/QSaveFile>
+#include <QtCore/QSet>
 #include <QtCore/QStandardPaths>
 #include <QtCore/QTimer>
 #include <QtCore/QUrl>
@@ -91,6 +94,7 @@
 #include <QtGui/QImageReader>
 #include <QtGui/QPainter>
 #include <QtGui/QPainterPath>
+#include <QtNetwork/QHostAddress>
 #include <QtNetwork/QHttpMultiPart>
 #include <QtNetwork/QNetworkAccessManager>
 #include <QtNetwork/QNetworkReply>
@@ -103,8 +107,10 @@
 #include <cstdint>
 #include <cstdlib>
 #include <deque>
+#include <functional>
 #include <map>
 #include <set>
+#include <tuple>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -6589,6 +6595,756 @@ void ShowShadowIgnoreManagerBox(not_null<Window::SessionController*> controller)
 			});
 		}
 
+		box->addButton(rpl::single(u"Закрыть"_q), [=] {
+			if (weakBox) {
+				weakBox->closeBox();
+			}
+		});
+	}));
+}
+
+namespace {
+
+struct PhishingExtractedLink {
+	QString url;
+	QString displayText;
+	QString source;
+};
+
+[[nodiscard]] QString PhishingExtractHost(const QString &rawUrl) {
+	const auto trimmed = rawUrl.trimmed();
+	const QUrl parsed(trimmed);
+	if (parsed.isValid() && !parsed.host().isEmpty()) {
+		return parsed.host().toLower();
+	}
+	QString s = trimmed.toLower();
+	const int schemePos = s.indexOf(u"://"_q);
+	if (schemePos >= 0) {
+		s = s.mid(schemePos + 3);
+	}
+	const int atPos = s.lastIndexOf('@');
+	if (atPos >= 0) {
+		s = s.mid(atPos + 1);
+	}
+	for (const QChar sep : { QChar('/'), QChar('?'), QChar('#'), QChar(':') }) {
+		const int idx = s.indexOf(sep);
+		if (idx >= 0) {
+			s = s.left(idx);
+		}
+	}
+	return s;
+}
+
+[[nodiscard]] QString PhishingRegistrableDomain(const QString &host) {
+	QString clean = host.toLower();
+	while (clean.endsWith('.')) {
+		clean.chop(1);
+	}
+	const auto parts = clean.split('.', Qt::SkipEmptyParts);
+	if (parts.size() < 2) {
+		return clean;
+	}
+	static const QStringList kTwoLevel = {
+		u"co.uk"_q, u"org.uk"_q, u"com.au"_q, u"com.br"_q, u"com.tr"_q,
+		u"co.jp"_q, u"com.ua"_q, u"ru.com"_q, u"net.ru"_q, u"org.ru"_q, u"com.ru"_q,
+	};
+	const QString lastTwo = parts[parts.size() - 2] + u"."_q + parts[parts.size() - 1];
+	if (kTwoLevel.contains(lastTwo) && parts.size() >= 3) {
+		return parts[parts.size() - 3] + u"."_q + lastTwo;
+	}
+	return lastTwo;
+}
+
+[[nodiscard]] bool PhishingIsPrivateOrLocalHost(const QString &host) {
+	const QString h = host.toLower().trimmed();
+	if (h.isEmpty() || h == u"localhost"_q || h.endsWith(u".local"_q) || h.endsWith(u".internal"_q)) {
+		return true;
+	}
+	QHostAddress addr;
+	if (addr.setAddress(h)) {
+		if (addr.isLoopback() || addr.isLinkLocal() || addr.isMulticast() || addr.isNull()) {
+			return true;
+		}
+		bool okV4 = false;
+		const quint32 ip4 = addr.toIPv4Address(&okV4);
+		if (okV4) {
+			const quint8 a = (ip4 >> 24) & 0xFF;
+			const quint8 b = (ip4 >> 16) & 0xFF;
+			if (a == 10 || a == 127 || a == 0
+				|| (a == 172 && b >= 16 && b <= 31)
+				|| (a == 192 && b == 168)
+				|| (a == 169 && b == 254)
+				|| (a == 100 && b >= 64 && b <= 127)) {
+				return true;
+			}
+		}
+	}
+	return false;
+}
+
+[[nodiscard]] bool PhishingIsIpHost(const QString &host) {
+	QHostAddress addr;
+	return addr.setAddress(host.trimmed());
+}
+
+[[nodiscard]] QString PhishingDetectIpLogger(const QString &host) {
+	static const QStringList kLoggers = {
+		u"grabify.link"_q, u"iplogger.org"_q, u"iplogger.com"_q, u"iplogger.ru"_q,
+		u"iplogger.co"_q, u"2no.co"_q, u"yip.su"_q, u"blasze.tk"_q, u"blasze.com"_q,
+		u"ps3cfw.com"_q, u"bmwforum.co"_q, u"leancoding.co"_q, u"stopify.co"_q,
+		u"lovebird.guru"_q, u"trulove.guru"_q, u"dateing.club"_q, u"shrekis.life"_q,
+		u"headshot.monster"_q, u"gaming-at-my.best"_q, u"progaming.monster"_q,
+		u"yourmy.monster"_q, u"imageshare.best"_q, u"screenshot.best"_q,
+		u"gamingfun.me"_q, u"catsnthing.com"_q, u"curiouscat.club"_q, u"joinmy.site"_q,
+		u"fortnitechat.site"_q, u"fortnight.space"_q, u"freegiftcards.co"_q,
+		u"spottyfly.com"_q, u"maper.info"_q, u"wl.gl"_q, u"ed.tc"_q, u"bc.ax"_q,
+	};
+	const QString h = host.toLower();
+	for (const auto &lg : kLoggers) {
+		if (h == lg || h.endsWith(u"."_q + lg)) {
+			return lg;
+		}
+	}
+	return QString();
+}
+
+[[nodiscard]] QStringList ExtractPlainUrlsForPhishing(const QString &text) {
+	static const QRegularExpression kUrlRx(
+		u"(?:https?://[^\\s<>\"'()]+|(?:^|(?<=[\\s(\"'«]))(?:(?:[a-zA-Z0-9\\x{0400}-\\x{04FF}-]+\\.)+(?:com|org|net|ru|su|me|io|tg|ton|xyz|top|click|site|online|shop|app|dev|cc|gg|tv|co|info|biz|pro|vip|icu|cfd|sbs|tk|ml|ga|cf|gq|buzz|pw|uk|de|fr|ua|kz|by|uz|ai|ly|gd|to)(?:/[^\\s<>\"'()]*)?))"_q,
+		QRegularExpression::CaseInsensitiveOption);
+	QStringList out;
+	auto it = kUrlRx.globalMatch(text);
+	while (it.hasNext() && out.size() < 12) {
+		QString raw = it.next().captured(0).trimmed();
+		while (!raw.isEmpty() && QStringView(u"()[]<>\"'.,!?;:").contains(raw.back())) {
+			raw.chop(1);
+		}
+		if (!raw.contains('.') || (raw.contains('@') && !raw.startsWith(u"http"_q, Qt::CaseInsensitive))) {
+			continue;
+		}
+		const QString norm = (raw.startsWith(u"http://"_q, Qt::CaseInsensitive)
+			|| raw.startsWith(u"https://"_q, Qt::CaseInsensitive))
+			? raw
+			: (u"https://"_q + raw);
+		if (!out.contains(norm, Qt::CaseInsensitive)) {
+			out.append(norm);
+		}
+	}
+	return out;
+}
+
+[[nodiscard]] std::vector<PhishingExtractedLink> ExtractMessageLinksInternal(HistoryItem *item) {
+	std::vector<PhishingExtractedLink> result;
+	if (!item) {
+		return result;
+	}
+	QSet<QString> seen;
+	auto appendLink = [&](const QString &raw, const QString &displayText, const QString &source) {
+		QString trimmed = raw.trimmed();
+		while (!trimmed.isEmpty() && QStringView(u"()[]<>\"'.,!?;:").contains(trimmed.back())) {
+			trimmed.chop(1);
+		}
+		if (trimmed.isEmpty() || trimmed.size() > 2048) {
+			return;
+		}
+		QString norm = trimmed;
+		const auto low = trimmed.toLower();
+		if (!low.startsWith(u"http://"_q)
+			&& !low.startsWith(u"https://"_q)
+			&& !low.startsWith(u"tg://"_q)
+			&& !low.startsWith(u"ton://"_q)) {
+			norm = u"https://"_q + trimmed;
+		}
+		const QString key = norm.toLower() + u"|"_q + displayText.toLower();
+		if (seen.contains(key)) {
+			return;
+		}
+		seen.insert(key);
+		result.push_back({ norm, displayText, source });
+	};
+
+	const auto original = item->originalText();
+	for (const auto &entity : original.entities) {
+		if (entity.type() == EntityType::Url) {
+			const auto snippet = original.text.mid(entity.offset(), entity.length());
+			if (!snippet.isEmpty()) {
+				appendLink(snippet, QString(), u"Текст"_q);
+			}
+		} else if (entity.type() == EntityType::CustomUrl) {
+			const auto snippet = original.text.mid(entity.offset(), entity.length());
+			if (!entity.data().isEmpty()) {
+				appendLink(entity.data(), snippet, u"Скрытая ссылка"_q);
+			}
+		}
+	}
+
+	if (const auto media = item->media()) {
+		if (const auto page = media->webpage()) {
+			if (!page->url.isEmpty()) {
+				appendLink(page->url, QString(), u"Превью"_q);
+			}
+		}
+	}
+
+	if (const auto markup = item->inlineReplyMarkup()) {
+		for (const auto &row : markup->data.rows) {
+			for (const auto &btn : row) {
+				if (btn.type == HistoryMessageMarkupButton::Type::Url && !btn.data.isEmpty()) {
+					appendLink(QString::fromUtf8(btn.data), btn.text, u"Кнопка"_q);
+				}
+			}
+		}
+	}
+
+	if (!original.text.isEmpty()) {
+		for (const auto &found : ExtractPlainUrlsForPhishing(original.text)) {
+			bool exists = false;
+			for (const auto &ex : result) {
+				if (ex.url.compare(found, Qt::CaseInsensitive) == 0) {
+					exists = true;
+					break;
+				}
+			}
+			if (!exists) {
+				appendLink(found, QString(), u"Текст"_q);
+			}
+		}
+	}
+
+	return result;
+}
+
+struct PhishingLocalAnalysis {
+	int score = 0;
+	QStringList reasons;
+	bool isIpLogger = false;
+	bool isShortener = false;
+};
+
+[[nodiscard]] PhishingLocalAnalysis InspectSingleLinkLocalWin(
+		const PhishingExtractedLink &link,
+		const QString &overrideUrl = QString()) {
+	PhishingLocalAnalysis out;
+	const QString targetUrl = overrideUrl.isEmpty() ? link.url : overrideUrl;
+	const QString host = PhishingExtractHost(targetUrl);
+	const QString lowerUrl = targetUrl.toLower();
+
+	auto add = [&](int pts, const QString &msg) {
+		if (!out.reasons.contains(msg)) {
+			out.score += pts;
+			out.reasons.append(msg);
+		}
+	};
+
+	if (lowerUrl.startsWith(u"javascript:"_q) || lowerUrl.startsWith(u"data:"_q) || lowerUrl.startsWith(u"file:"_q)) {
+		add(95, u"Опасная схема ссылки (%1)"_q.arg(lowerUrl.left(12)));
+	}
+
+	if (!link.displayText.trimmed().isEmpty()) {
+		const QString disp = link.displayText.trimmed().toLower();
+		if (disp.contains('.') && !disp.contains(' ')) {
+			const QString dispHost = PhishingExtractHost(disp.startsWith(u"http"_q) ? disp : (u"https://"_q + disp));
+			const QString dispReg = PhishingRegistrableDomain(dispHost);
+			const QString realReg = PhishingRegistrableDomain(host);
+			if (!dispReg.isEmpty() && !realReg.isEmpty() && dispReg != realReg) {
+				add(85, u"Скрытая подмена ссылки: показано «%1», а ведёт на «%2»"_q.arg(dispHost, host));
+			}
+		}
+	}
+
+	if (const QString logger = PhishingDetectIpLogger(host); !logger.isEmpty()) {
+		out.isIpLogger = true;
+		add(90, u"Известный IP-логгер (%1) — может раскрыть ваш IP-адрес"_q.arg(logger));
+	}
+
+	bool hasLat = false;
+	bool hasCyr = false;
+	for (const QChar ch : host) {
+		const ushort u = ch.unicode();
+		if ((u >= 'a' && u <= 'z') || (u >= 'A' && u <= 'Z')) {
+			hasLat = true;
+		} else if (u >= 0x0400 && u <= 0x04FF) {
+			hasCyr = true;
+		}
+	}
+	if (hasLat && hasCyr) {
+		add(85, u"Подмена символов (кириллица + латиница / гомоглиф) в домене %1"_q.arg(host));
+	} else if (host.contains(u"xn--"_q)) {
+		add(55, u"Punycode-домен (%1) — возможна маскировка под известный сайт"_q.arg(host));
+	}
+
+	const QUrl parsed(targetUrl);
+	if (parsed.isValid() && (!parsed.userName().isEmpty() || !parsed.password().isEmpty())) {
+		add(70, u"В адресе использован «@» для маскировки настоящего домена"_q);
+	}
+
+	if (!host.isEmpty() && PhishingIsIpHost(host)) {
+		add(55, u"Ссылка ведёт напрямую на IP-адрес (%1) вместо домена"_q.arg(host));
+	}
+
+	struct BrandRule {
+		QString keyword;
+		QStringList official;
+		QString name;
+	};
+	static const std::vector<BrandRule> kBrands = {
+		{ u"telegram"_q, { u"telegram.org"_q, u"telegram.me"_q, u"t.me"_q, u"cdn-telegram.org"_q }, u"Telegram"_q },
+		{ u"telegra"_q, { u"telegram.org"_q, u"telegram.me"_q, u"telegra.ph"_q }, u"Telegram"_q },
+		{ u"fragment"_q, { u"fragment.com"_q }, u"Fragment"_q },
+		{ u"tonkeeper"_q, { u"tonkeeper.com"_q }, u"Tonkeeper"_q },
+		{ u"getgems"_q, { u"getgems.io"_q }, u"Getgems"_q },
+		{ u"binance"_q, { u"binance.com"_q, u"binance.us"_q }, u"Binance"_q },
+		{ u"bybit"_q, { u"bybit.com"_q }, u"Bybit"_q },
+		{ u"okx"_q, { u"okx.com"_q }, u"OKX"_q },
+		{ u"metamask"_q, { u"metamask.io"_q }, u"MetaMask"_q },
+		{ u"phantom"_q, { u"phantom.app"_q, u"phantom.com"_q }, u"Phantom"_q },
+		{ u"sberbank"_q, { u"sberbank.ru"_q, u"sberbank.com"_q, u"sber.ru"_q }, u"Сбербанк"_q },
+		{ u"tinkoff"_q, { u"tinkoff.ru"_q, u"tbank.ru"_q }, u"Т-Банк"_q },
+		{ u"tbank"_q, { u"tbank.ru"_q }, u"Т-Банк"_q },
+		{ u"gosuslugi"_q, { u"gosuslugi.ru"_q }, u"Госуслуги"_q },
+		{ u"steam"_q, { u"steampowered.com"_q, u"steamcommunity.com"_q, u"steamstatic.com"_q }, u"Steam"_q },
+		{ u"discord"_q, { u"discord.com"_q, u"discord.gg"_q, u"discordapp.com"_q }, u"Discord"_q },
+		{ u"appleid"_q, { u"apple.com"_q, u"icloud.com"_q }, u"Apple ID"_q },
+		{ u"icloud"_q, { u"icloud.com"_q, u"apple.com"_q }, u"iCloud"_q },
+	};
+	if (!host.isEmpty()) {
+		QString normHost = host;
+		normHost.replace('0', 'o').replace('1', 'l').replace('3', 'e');
+		for (const auto &b : kBrands) {
+			if (host.contains(b.keyword) || normHost.contains(b.keyword)) {
+				bool isOff = false;
+				for (const auto &off : b.official) {
+					if (host == off || host.endsWith(u"."_q + off)) {
+						isOff = true;
+						break;
+					}
+				}
+				if (!isOff) {
+					add(70, u"Похож на поддельный сайт %1 (домен %2)"_q.arg(b.name, host));
+					break;
+				}
+			}
+		}
+	}
+
+	static const QStringList kRiskyTlds = {
+		u".xyz"_q, u".top"_q, u".click"_q, u".buzz"_q, u".tk"_q, u".ml"_q, u".ga"_q,
+		u".cf"_q, u".gq"_q, u".cfd"_q, u".sbs"_q, u".icu"_q, u".vip"_q, u".cyou"_q,
+		u".monster"_q, u".pw"_q, u".rest"_q, u".cam"_q, u".fit"_q, u".loan"_q, u".work"_q,
+	};
+	bool hasRiskyTld = false;
+	for (const auto &tld : kRiskyTlds) {
+		if (host.endsWith(tld)) {
+			hasRiskyTld = true;
+			add(35, u"Доменная зона повышенного риска (%1)"_q.arg(tld));
+			break;
+		}
+	}
+
+	static const std::vector<std::tuple<QString, QString, int>> kPathKeywords = {
+		{ u"seed"_q, u"Ключевое слово seed в ссылке (риск кражи кошелька)"_q, 55 },
+		{ u"mnemonic"_q, u"Ключевое слово mnemonic в ссылке (риск кражи кошелька)"_q, 55 },
+		{ u"drainer"_q, u"Упоминание drainer в адресе"_q, 75 },
+		{ u"airdrop"_q, u"Приманка airdrop в ссылке"_q, 35 },
+		{ u"claim"_q, u"Приманка claim/получения приза в ссылке"_q, 30 },
+		{ u"free-premium"_q, u"Приманка бесплатного Telegram Premium"_q, 60 },
+		{ u"tg-premium"_q, u"Поддельный подарок Telegram Premium"_q, 60 },
+		{ u"nitro"_q, u"Приманка бесплатного Nitro"_q, 45 },
+		{ u"wallet-connect"_q, u"Подозрительное подключение кошелька"_q, 45 },
+		{ u"connect-wallet"_q, u"Подозрительное подключение кошелька"_q, 45 },
+		{ u"verify-account"_q, u"Запрос верификации аккаунта"_q, 50 },
+		{ u"auth-code"_q, u"Запрос кода авторизации"_q, 55 },
+		{ u"steam-gift"_q, u"Фейк-подарок Steam"_q, 55 },
+	};
+	bool hasLurePath = false;
+	for (const auto &[kw, desc, pts] : kPathKeywords) {
+		if (lowerUrl.contains(kw)) {
+			hasLurePath = true;
+			add(pts, desc);
+		}
+	}
+	if (hasRiskyTld && hasLurePath) {
+		add(25, u"Комбинация рискованного домена и фишингового пути"_q);
+	}
+
+	static const QStringList kShorteners = {
+		u"bit.ly"_q, u"tinyurl.com"_q, u"t.co"_q, u"clck.ru"_q, u"goo.su"_q, u"cutt.ly"_q,
+		u"is.gd"_q, u"rb.gy"_q, u"rebrand.ly"_q, u"vk.cc"_q, u"ow.ly"_q, u"shorturl.at"_q,
+		u"u.to"_q, u"tiny.cc"_q, u"surl.li"_q, u"soo.gd"_q, u"qps.ru"_q,
+	};
+	const QString regDom = PhishingRegistrableDomain(host);
+	if (kShorteners.contains(host) || kShorteners.contains(regDom)) {
+		out.isShortener = true;
+		if (overrideUrl.isEmpty()) {
+			add(20, u"Сокращатель ссылок (%1) — скрывает конечный адрес"_q.arg(host));
+		}
+	}
+
+	if (lowerUrl.startsWith(u"http://"_q)) {
+		add(15, u"Незащищённое соединение HTTP (без шифрования HTTPS)"_q);
+	}
+
+	out.score = std::min(100, out.score);
+	return out;
+}
+
+} // namespace
+
+bool MessageHasLinks(HistoryItem *item) {
+	return !ExtractMessageLinksInternal(item).empty();
+}
+
+void ShowPhishingInspectorBox(
+		not_null<Window::SessionController*> controller,
+		HistoryItem *item) {
+	const auto links = ExtractMessageLinksInternal(item);
+	if (links.empty()) {
+		controller->showToast(u"Ссылки в сообщении не найдены"_q);
+		return;
+	}
+
+	const auto primary = links.front();
+	const QString messageText = item ? item->originalText().text : QString();
+	const auto localPrimary = InspectSingleLinkLocalWin(primary);
+
+	int baseScore = localPrimary.score;
+	QStringList baseReasons = localPrimary.reasons;
+
+	// Social-engineering text phrases
+	QString lowText = messageText.toLower();
+	lowText.replace(u"ё"_q, u"е"_q);
+	static const std::vector<std::tuple<QString, QString, int>> kPhrases = {
+		{ u"сид-фраз"_q, u"Запрос сид-фразы (seed phrase) — 100% кража кошелька"_q, 80 },
+		{ u"seed phrase"_q, u"Запрос seed phrase — кража кошелька"_q, 80 },
+		{ u"12 слов"_q, u"Запрос 12 слов восстановления кошелька"_q, 70 },
+		{ u"24 слова"_q, u"Запрос 24 слов восстановления кошелька"_q, 70 },
+		{ u"проголосуй за"_q, u"Схема угона аккаунта («проголосуй по ссылке»)"_q, 65 },
+		{ u"бесплатный premium"_q, u"Приманка «Бесплатный Telegram Premium»"_q, 55 },
+		{ u"подарил вам telegram premium"_q, u"Фишинговый фейк-подарок Premium"_q, 65 },
+		{ u"подключи кошелек"_q, u"Возможный TonConnect/WalletConnect дрейнер"_q, 45 },
+		{ u"удвоим ton"_q, u"Скам-обещание удвоения крипты"_q, 75 },
+		{ u"код из sms"_q, u"Попытка выманить код входа"_q, 70 },
+	};
+	for (const auto &[needle, reason, pts] : kPhrases) {
+		if (lowText.contains(needle) && !baseReasons.contains(reason)) {
+			baseScore = std::min(100, baseScore + pts);
+			baseReasons.append(reason);
+		}
+	}
+	for (size_t i = 1; i < links.size() && i < 5; ++i) {
+		const auto extra = InspectSingleLinkLocalWin(links[i]);
+		baseScore = std::max(baseScore, extra.score);
+		for (const auto &r : extra.reasons) {
+			if (!baseReasons.contains(r)) {
+				baseReasons.append(r);
+			}
+		}
+	}
+
+	struct LiveState {
+		QString originalUrl;
+		QString finalUrl;
+		int redirectHops = 0;
+		bool isChecking = true;
+		QString cfStatus = u"Проверка…"_q;
+		bool cfBlocked = false;
+		QString rdapStatus = u"Проверка…"_q;
+		int rdapPts = 0;
+		QString rdapReason;
+		int baseScore = 0;
+		QStringList baseReasons;
+		int score = 0;
+		QStringList reasons;
+		int extraCount = 0;
+		bool cfDone = false;
+		bool rdapDone = false;
+	};
+
+	const auto state = std::make_shared<LiveState>();
+	state->originalUrl = primary.url;
+	state->finalUrl = primary.url;
+	state->isChecking = !localPrimary.isIpLogger;
+	state->cfStatus = localPrimary.isIpLogger ? u"Пропущено (IP-логгер)"_q : u"Проверка…"_q;
+	state->rdapStatus = localPrimary.isIpLogger ? u"Пропущено (IP-логгер)"_q : u"Проверка…"_q;
+	state->baseScore = std::min(100, baseScore);
+	state->baseReasons = baseReasons;
+	state->score = state->baseScore;
+	state->reasons = baseReasons;
+	state->extraCount = int(links.size()) - 1;
+
+	const auto weakCtrl = base::make_weak(controller);
+	controller->show(Box([=](not_null<Ui::GenericBox*> box) {
+		box->setTitle(rpl::single(u"Проверка на фишинг"_q));
+		box->setWidth(st::boxWideWidth);
+
+		const QPointer<Ui::GenericBox> weakBox = box.get();
+		const auto container = box->verticalLayout();
+		auto *nam = new QNetworkAccessManager(box.get());
+
+		const auto reportLabel = box->addRow(object_ptr<Ui::FlatLabel>(
+			container,
+			QString(),
+			st::boxLabel));
+		reportLabel->setSelectable(true);
+		const QPointer<Ui::FlatLabel> weakLabel = reportLabel;
+
+		auto buildReport = [=]() -> QString {
+			QString verdict;
+			if (state->score >= 55 || state->cfBlocked) {
+				verdict = u"🔴 ОПАСНО: Фишинг / Скам (риск %1/100)"_q.arg(state->score);
+			} else if (state->score >= 25) {
+				verdict = u"🟡 Подозрительно (риск %1/100)"_q.arg(state->score);
+			} else if (state->isChecking) {
+				verdict = u"🛡️ Идёт проверка… (предварительно %1/100)"_q.arg(state->score);
+			} else {
+				verdict = u"🟢 Безопасно (риск %1/100)"_q.arg(state->score);
+			}
+			const QString host = PhishingExtractHost(state->finalUrl);
+			const QString httpsLabel = state->finalUrl.startsWith(u"https://"_q, Qt::CaseInsensitive)
+				? u"HTTPS (шифруется)"_q
+				: (state->finalUrl.startsWith(u"http://"_q, Qt::CaseInsensitive)
+					? u"HTTP (без шифрования)"_q
+					: u"Спец-схема"_q);
+
+			QStringList lines;
+			lines << verdict;
+			lines << u""_q;
+			lines << u"Домен: %1"_q.arg(host.isEmpty() ? u"—"_q : host);
+			lines << u"Ссылка: %1"_q.arg(state->originalUrl);
+			if (state->finalUrl != state->originalUrl) {
+				lines << u"Конечный адрес (%1 перех.): %2"_q.arg(state->redirectHops).arg(state->finalUrl);
+			}
+			if (state->extraCount > 0) {
+				lines << u"Ещё ссылок в сообщении: %1 (проверены локально)"_q.arg(state->extraCount);
+			}
+			lines << u""_q;
+			lines << u"Cloudflare Security (1.1.1.2): %1"_q.arg(state->cfStatus);
+			lines << u"Возраст домена (RDAP): %1"_q.arg(state->rdapStatus);
+			lines << u"Шифрование: %1"_q.arg(httpsLabel);
+			lines << u""_q;
+			if (state->reasons.isEmpty()) {
+				lines << (state->isChecking
+					? u"Локальных угроз не найдено. Проверяем DNS и возраст домена…"_q
+					: u"Признаков фишинга, подмены символов, IP-логгеров и скама не найдено."_q);
+			} else {
+				lines << u"Факторы анализа:"_q;
+				for (const auto &r : state->reasons) {
+					lines << u"• "_q + r;
+				}
+			}
+			return lines.join('\n');
+		};
+
+		auto refreshUi = [=] {
+			if (!weakLabel) {
+				return;
+			}
+			weakLabel->setText(buildReport());
+		};
+		refreshUi();
+
+		auto finishOneProbe = [=] {
+			if (state->cfDone && state->rdapDone) {
+				state->isChecking = false;
+				int sc = state->score;
+				if (state->cfBlocked) {
+					sc = std::max(sc, 95);
+					const QString r = u"Домен в базе фишинга/малвари Cloudflare Security (1.1.1.2)!"_q;
+					if (!state->reasons.contains(r)) {
+						state->reasons.prepend(r);
+					}
+				}
+				if (state->rdapPts > 0) {
+					sc = std::min(100, sc + state->rdapPts);
+					if (!state->rdapReason.isEmpty() && !state->reasons.contains(state->rdapReason)) {
+						state->reasons.append(state->rdapReason);
+					}
+				}
+				state->score = std::min(100, sc);
+			}
+			refreshUi();
+		};
+
+		auto startDnsAndRdap = [=] {
+			const QString finalHost = PhishingExtractHost(state->finalUrl);
+			const auto finalLocal = InspectSingleLinkLocalWin(primary, state->finalUrl);
+			state->score = std::max(state->baseScore, finalLocal.score);
+			state->reasons = state->baseReasons;
+			for (const auto &r : finalLocal.reasons) {
+				if (!state->reasons.contains(r)) {
+					state->reasons.append(r);
+				}
+			}
+
+			if (finalHost.isEmpty() || PhishingIsIpHost(finalHost)) {
+				state->cfStatus = u"Пропущено (IP)"_q;
+				state->rdapStatus = u"Нет домена"_q;
+				state->cfDone = true;
+				state->rdapDone = true;
+				finishOneProbe();
+				return;
+			}
+
+			// 1. Cloudflare Security 1.1.1.2 DoH
+			{
+				QNetworkRequest req(QUrl(
+					u"https://security.cloudflare-dns.com/dns-query?name=%1&type=A"_q.arg(
+						QString::fromUtf8(QUrl::toPercentEncoding(finalHost)))));
+				req.setRawHeader("Accept", "application/dns-json");
+				req.setTransferTimeout(5000);
+				auto *reply = nam->get(req);
+				QObject::connect(reply, &QNetworkReply::finished, box.get(), [=] {
+					const auto data = reply->readAll();
+					const auto err = reply->error();
+					reply->deleteLater();
+					if (err == QNetworkReply::NoError && !data.isEmpty()) {
+						const auto doc = QJsonDocument::fromJson(data);
+						const auto obj = doc.object();
+						bool zeroIp = false;
+						for (const auto &v : obj.value(u"Answer"_q).toArray()) {
+							if (v.toObject().value(u"data"_q).toString() == u"0.0.0.0"_q) {
+								zeroIp = true;
+							}
+						}
+						bool censored = false;
+						for (const auto &v : obj.value(u"Comment"_q).toArray()) {
+							const auto c = v.toString().toLower();
+							if (c.contains(u"censored"_q) || c.contains(u"ede(16)"_q) || c.contains(u"malware"_q) || c.contains(u"phishing"_q)) {
+								censored = true;
+							}
+						}
+						if (zeroIp || censored) {
+							state->cfBlocked = true;
+							state->cfStatus = u"УГРОЗА (заблокирован)"_q;
+						} else {
+							state->cfStatus = u"Чисто"_q;
+						}
+					} else {
+						state->cfStatus = u"Недоступно"_q;
+					}
+					state->cfDone = true;
+					finishOneProbe();
+				});
+			}
+
+			// 2. RDAP Domain Age
+			{
+				const QString regDom = PhishingRegistrableDomain(finalHost);
+				QNetworkRequest req(QUrl(
+					u"https://rdap.org/domain/%1"_q.arg(
+						QString::fromUtf8(QUrl::toPercentEncoding(regDom)))));
+				req.setRawHeader("Accept", "application/rdap+json");
+				req.setRawHeader("User-Agent", "MediaTok-LinkGuard/1.0");
+				req.setTransferTimeout(5500);
+				auto *reply = nam->get(req);
+				QObject::connect(reply, &QNetworkReply::finished, box.get(), [=] {
+					const auto data = reply->readAll();
+					const auto err = reply->error();
+					reply->deleteLater();
+					state->rdapStatus = u"Неизвестно"_q;
+					if (err == QNetworkReply::NoError && !data.isEmpty()) {
+						const auto doc = QJsonDocument::fromJson(data);
+						for (const auto &evVal : doc.object().value(u"events"_q).toArray()) {
+							const auto ev = evVal.toObject();
+							if (ev.value(u"eventAction"_q).toString() == u"registration"_q) {
+								const QString dateStr = ev.value(u"eventDate"_q).toString();
+								const QDateTime dt = QDateTime::fromString(dateStr, Qt::ISODateWithMs).isValid()
+									? QDateTime::fromString(dateStr, Qt::ISODateWithMs)
+									: QDateTime::fromString(dateStr, Qt::ISODate);
+								if (dt.isValid()) {
+									const int days = std::max(0, int(dt.daysTo(QDateTime::currentDateTimeUtc())));
+									const QString shortDate = dateStr.left(10);
+									if (days < 14) {
+										state->rdapStatus = u"Свежий (%1 дн. · %2)"_q.arg(days).arg(shortDate);
+										state->rdapPts = 45;
+										state->rdapReason = u"Очень свежий домен (создан %1 дн. назад, %2) — частый признак фишинга"_q.arg(days).arg(shortDate);
+									} else if (days < 60) {
+										state->rdapStatus = u"Новый (%1 дн. · %2)"_q.arg(days).arg(shortDate);
+										state->rdapPts = 25;
+										state->rdapReason = u"Новый домен (создан %1 дн. назад, %2)"_q.arg(days).arg(shortDate);
+									} else if (days >= 365) {
+										state->rdapStatus = u"%1 г. (%2)"_q.arg(days / 365).arg(shortDate);
+									} else {
+										state->rdapStatus = u"%1 дн. (%2)"_q.arg(days).arg(shortDate);
+									}
+								}
+								break;
+							}
+						}
+					}
+					state->rdapDone = true;
+					finishOneProbe();
+				});
+			}
+		};
+
+		if (!localPrimary.isIpLogger) {
+			const auto stepHop = std::make_shared<std::function<void(QString, int)>>();
+			*stepHop = [=](QString curUrl, int depth) {
+				const QUrl parsed(curUrl);
+				const QString scheme = parsed.scheme().toLower();
+				const QString host = parsed.host().toLower();
+				if (depth >= 5 || !parsed.isValid() || (scheme != u"http"_q && scheme != u"https"_q) || host.isEmpty()) {
+					state->finalUrl = curUrl;
+					startDnsAndRdap();
+					return;
+				}
+				if (!PhishingDetectIpLogger(host).isEmpty()) {
+					state->finalUrl = curUrl;
+					state->baseScore = std::max(state->baseScore, 90);
+					const QString r = u"Редирект ведёт на IP-логгер (%1) — переход остановлен"_q.arg(host);
+					if (!state->baseReasons.contains(r)) {
+						state->baseReasons.prepend(r);
+					}
+					startDnsAndRdap();
+					return;
+				}
+				if (PhishingIsPrivateOrLocalHost(host)) {
+					state->finalUrl = curUrl;
+					state->baseScore = std::max(state->baseScore, 75);
+					const QString r = u"Редирект ведёт на локальный/приватный хост (%1)"_q.arg(host);
+					if (!state->baseReasons.contains(r)) {
+						state->baseReasons.prepend(r);
+					}
+					startDnsAndRdap();
+					return;
+				}
+				QNetworkRequest req(parsed);
+				req.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::ManualRedirectPolicy);
+				req.setRawHeader("User-Agent", "MediaTok-LinkGuard/1.0");
+				req.setTransferTimeout(4000);
+				auto *reply = nam->head(req);
+				QObject::connect(reply, &QNetworkReply::finished, box.get(), [=] {
+					const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+					const QUrl redir = reply->attribute(QNetworkRequest::RedirectionTargetAttribute).toUrl();
+					reply->deleteLater();
+					if (status >= 300 && status <= 399 && !redir.isEmpty()) {
+						const QString nextUrl = parsed.resolved(redir).toString();
+						if (!nextUrl.isEmpty() && nextUrl != curUrl) {
+							state->redirectHops = depth + 1;
+							(*stepHop)(nextUrl, depth + 1);
+							return;
+						}
+					}
+					state->finalUrl = curUrl;
+					startDnsAndRdap();
+				});
+			};
+			(*stepHop)(primary.url, 0);
+		}
+
+		box->addLeftButton(rpl::single(u"Копировать ссылку"_q), [=] {
+			QGuiApplication::clipboard()->setText(state->finalUrl);
+			if (const auto ctrl = weakCtrl.get()) {
+				ctrl->showToast(u"Конечная ссылка скопирована"_q);
+			}
+		});
+		box->addButton(rpl::single(u"Копировать отчёт"_q), [=] {
+			QGuiApplication::clipboard()->setText(buildReport());
+			if (const auto ctrl = weakCtrl.get()) {
+				ctrl->showToast(u"Отчёт проверки скопирован"_q);
+			}
+		});
 		box->addButton(rpl::single(u"Закрыть"_q), [=] {
 			if (weakBox) {
 				weakBox->closeBox();

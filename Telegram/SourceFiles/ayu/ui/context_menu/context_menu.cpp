@@ -1180,6 +1180,18 @@ void AddAskGeminiAction(
 			},
 			&st::menuIconGiftPremium);
 	}
+	if (MediaTok::MessageHasLinks(item)) {
+		menu->addAction(
+			u"Проверить на фишинг"_q,
+			[=] {
+				const auto strong = weak.get();
+				if (!strong) return;
+				if (const auto current = owner->message(itemId)) {
+					MediaTok::ShowPhishingInspectorBox(strong, current);
+				}
+			},
+			&st::menuIconInfo);
+	}
 	if (MediaTok::CanInspectPaidPostOrStars(item)) {
 		menu->addAction(
 			u"Рентген платного поста / Stars"_q,

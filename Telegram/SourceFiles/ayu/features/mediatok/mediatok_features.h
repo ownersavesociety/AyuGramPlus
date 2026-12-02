@@ -186,4 +186,9 @@ void ShowAutoDeleteTimerBox(
 void ShowShadowIgnoreManagerBox(
 	not_null<Window::SessionController*> controller);
 
+[[nodiscard]] bool MessageHasLinks(HistoryItem *item);
+void ShowPhishingInspectorBox(
+	not_null<Window::SessionController*> controller,
+	HistoryItem *item);
+
 } // namespace MediaTok
