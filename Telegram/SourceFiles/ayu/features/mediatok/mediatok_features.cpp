@@ -36,6 +36,7 @@
 #include "data/data_user.h"
 #include "data/data_web_page.h"
 #include "data/stickers/data_custom_emoji.h"
+#include "data/stickers/data_stickers.h"
 #include "dialogs/dialogs_indexed_list.h"
 #include "dialogs/dialogs_main_list.h"
 #include "dialogs/dialogs_row.h"
@@ -4264,50 +4265,177 @@ void ShowVisualProfileBox(
 			const auto c = weakCtrlEmoji.get();
 			if (!c) return;
 			auto &statuses = c->session().data().emojiStatuses();
-			statuses.refreshDefault();
 			statuses.refreshRecent();
-			statuses.refreshColored();
+			const auto &stickers = c->session().data().stickers();
+			const auto &sets = stickers.sets();
 
-			std::vector<DocumentId> ids;
+			struct EmojiChoiceItem {
+				DocumentId id = 0;
+				QString packTitle;
+			};
+			std::vector<EmojiChoiceItem> items;
 			QSet<uint64> seen;
-			auto appendFrom = [&](Data::EmojiStatuses::Type t) {
-				for (const auto &st : statuses.list(t)) {
-					const auto did = st.documentId
-						? st.documentId
-						: (st.collectible ? st.collectible->documentId : DocumentId(0));
-					if (did != 0 && !seen.contains(uint64(did))) {
-						seen.insert(uint64(did));
-						ids.push_back(did);
+			auto pushDoc = [&](not_null<DocumentData*> doc, const QString &packTitle) {
+				if (doc->id == 0 || seen.contains(uint64(doc->id))) {
+					return;
+				}
+				seen.insert(uint64(doc->id));
+				items.push_back({ doc->id, packTitle });
+			};
+			auto pushId = [&](DocumentId did, const QString &packTitle) {
+				if (did == 0 || seen.contains(uint64(did))) {
+					return;
+				}
+				seen.insert(uint64(did));
+				items.push_back({ did, packTitle });
+			};
+			auto isStatusCheckmarkPack = [](const Data::StickersSet *set) {
+				if (!set) {
+					return true;
+				}
+				if (set->flags & Data::StickersSetFlag::ChannelStatus) {
+					return true;
+				}
+				const auto s = set->shortName.toLower();
+				const auto t = set->title.toLower();
+				return s.contains(u"emojistatus"_q)
+					|| s.contains(u"defaultemoji"_q)
+					|| t.contains(u"emoji status"_q)
+					|| t.contains(u"status icon"_q);
+			};
+
+			// 1. User's installed Custom Emoji packs first (skip checkmark template sets)
+			for (const auto setId : stickers.emojiSetsOrder()) {
+				const auto it = sets.find(setId);
+				if (it == sets.end()) {
+					continue;
+				}
+				const auto *set = it->second.get();
+				if (isStatusCheckmarkPack(set)) {
+					continue;
+				}
+				int perPack = 0;
+				const auto &list = !set->stickers.empty() ? set->stickers : set->covers;
+				for (const auto &doc : list) {
+					pushDoc(doc, set->title);
+					if (++perPack >= 16 || items.size() >= 120) {
+						break;
 					}
 				}
-			};
-			appendFrom(Data::EmojiStatuses::Type::Recent);
-			appendFrom(Data::EmojiStatuses::Type::Default);
-			appendFrom(Data::EmojiStatuses::Type::Colored);
-			appendFrom(Data::EmojiStatuses::Type::Collectibles);
+				if (items.size() >= 120) {
+					break;
+				}
+			}
 
-			if (ids.empty()) {
-				c->showToast(u"Загружаю список эмодзи-статусов Telegram — нажмите ещё раз через секунду"_q);
+			// 2. Collectibles & Recent custom statuses (never Default/Colored checkmarks)
+			for (const auto &st : statuses.list(Data::EmojiStatuses::Type::Collectibles)) {
+				const auto did = st.documentId
+					? st.documentId
+					: (st.collectible ? st.collectible->documentId : DocumentId(0));
+				pushId(did, u"Collectible NFT"_q);
+				if (items.size() >= 140) {
+					break;
+				}
+			}
+			for (const auto &st : statuses.list(Data::EmojiStatuses::Type::Recent)) {
+				const auto did = st.documentId
+					? st.documentId
+					: (st.collectible ? st.collectible->documentId : DocumentId(0));
+				pushId(did, u"Недавние"_q);
+				if (items.size() >= 160) {
+					break;
+				}
+			}
+
+			// 3. Featured Custom Emoji packs if installed/recent packs are sparse
+			if (items.size() < 24) {
+				for (const auto setId : stickers.featuredEmojiSetsOrder()) {
+					const auto it = sets.find(setId);
+					if (it == sets.end()) {
+						continue;
+					}
+					const auto *set = it->second.get();
+					if (isStatusCheckmarkPack(set)) {
+						continue;
+					}
+					int perPack = 0;
+					const auto &list = !set->stickers.empty() ? set->stickers : set->covers;
+					for (const auto &doc : list) {
+						pushDoc(doc, set->title);
+						if (++perPack >= 12 || items.size() >= 120) {
+							break;
+						}
+					}
+					if (items.size() >= 120) {
+						break;
+					}
+				}
+			}
+
+			if (items.empty()) {
+				c->showToast(u"Установите или пролистайте любой пак Custom Emoji в чате — список подгрузится без цветных галочек"_q);
 				return;
 			}
 			c->show(Box([=](not_null<Ui::GenericBox*> ebox) {
-				ebox->setTitle(rpl::single(u"Анимированные эмодзи-статусы (%1)"_q.arg(int(ids.size()))));
+				ebox->setTitle(rpl::single(u"Мои паки Custom Emoji (%1)"_q.arg(int(items.size()))));
 				ebox->setWidth(st::boxWideWidth);
 				ebox->addRow(object_ptr<Ui::FlatLabel>(
 					ebox,
-					rpl::single(u"Выберите любой настоящий анимированный кастом-эмодзи Telegram для отображения рядом с именем (работает без Premium)."_q),
+					rpl::single(u"Выберите любой анимированный эмодзи из ваших паков (цветные галочки исключены; работает без Premium)."_q),
 					st::boxLabel));
 				int added = 0;
-				for (const auto docId : ids) {
-					if (added >= 80) break;
+				for (const auto &item : items) {
+					if (added >= 100) break;
+					const auto docId = item.id;
 					const auto doc = c->session().data().document(docId);
 					const auto alt = (doc && doc->sticker() && !doc->sticker()->alt.isEmpty())
 						? doc->sticker()->alt
 						: u"✨"_q;
-					ebox->verticalLayout()->add(object_ptr<Ui::SettingsButton>(
+					const auto labelText = item.packTitle.isEmpty()
+						? u"%1  Custom Emoji (%2)"_q.arg(alt).arg(uint64(docId))
+						: u"%1  %2"_q.arg(alt, item.packTitle);
+					const auto rowBtn = ebox->verticalLayout()->add(object_ptr<Ui::SettingsButton>(
 						ebox,
-						rpl::single(u"%1  Анимированный статус #%2  (%3)"_q.arg(alt).arg(added + 1).arg(uint64(docId))),
-						st::infoProfileButton))->setClickedCallback([=] {
+						rpl::single(labelText),
+						st::settingsButton));
+					const auto preview = Ui::CreateChild<Ui::RpWidget>(rowBtn);
+					const QPointer<Ui::RpWidget> weakIcon = preview;
+					const int side = style::ConvertScale(24);
+					preview->setAttribute(Qt::WA_TransparentForMouseEvents);
+					preview->resize(side, side);
+					preview->show();
+					auto emojiHandle = std::make_shared<std::unique_ptr<Ui::Text::CustomEmoji>>(
+						c->session().data().customEmojiManager().create(
+							docId,
+							[=] { if (weakIcon) weakIcon->update(); },
+							Data::CustomEmojiSizeTag::Large));
+					rowBtn->sizeValue(
+					) | rpl::on_next([=, left = st::settingsButton.iconLeft](QSize sz) {
+						if (weakIcon) {
+							weakIcon->moveToLeft(left, (sz.height() - side) / 2, sz.width());
+						}
+					}, preview->lifetime());
+					preview->paintRequest(
+					) | rpl::on_next([=] {
+						if (!weakIcon || !emojiHandle || !*emojiHandle) {
+							return;
+						}
+						Painter p(weakIcon.data());
+						const auto framePx = std::max(
+							1,
+							Data::FrameSizeFromTag(Data::CustomEmojiSizeTag::Large) / style::DevicePixelRatio());
+						const double sc = double(side) / double(framePx);
+						p.save();
+						p.scale(sc, sc);
+						auto args = Ui::Text::CustomEmoji::Context{
+							.textColor = st::windowFg->c,
+							.now = crl::now(),
+							.paused = false,
+						};
+						(*emojiHandle)->paint(p, args);
+						p.restore();
+					}, preview->lifetime());
+					rowBtn->setClickedCallback([=] {
 						if (weakEmojiField) {
 							weakEmojiField->setText(QString::number(uint64(docId)));
 						}
