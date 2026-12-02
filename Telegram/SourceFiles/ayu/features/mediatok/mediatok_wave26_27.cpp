@@ -5467,52 +5467,65 @@ void OnWave26_27IncomingMessage(not_null<HistoryItem*> item) {
 	}
 
 	// #1749 Watchdog for login codes from Telegram Service Notifications (777000)
-	if (chatDid == 777000) {
-		const auto text = item->originalText().text;
-		static const QRegularExpression kLoginCodeRe(
-			u"(?:Login code|Код для входа|код подтверждения)[^0-9]{0,24}(\\d{5})"_q,
-			QRegularExpression::CaseInsensitiveOption);
-		if (kLoginCodeRe.match(text).hasMatch()) {
-			EnsureFastCache();
-			if (!FastCache().autoLockdown777000) {
-				return;
-			}
-			const auto nowUnix = QDateTime::currentSecsSinceEpoch();
-			if (FastCache().lockdownPausedUntilUnix > nowUnix) {
-				return;
-			}
-			auto &session = peer->session();
-			if (const auto win = Core::App().activePrimaryWindow()) {
-				if (const auto ctrl = win->sessionController()) {
-					const auto weakCtrl = base::make_weak(ctrl);
-					const auto weakSess = base::make_weak(&session);
-					// Never auto-kick sessions silently before explicit user confirmation!
-					ctrl->show(Ui::MakeConfirmBox({
-						.text = u"ТРЕВОГА БЕЗОПАСНОСТИ (#1749)\n\n"
-							"От Telegram (777000) только что поступил код входа в аккаунт.\n"
-							"Никакие сессии не сброшены автоматически.\n\n"
-							"Если это ВЫ входите с другого клиента — нажмите «Это я (пауза 15м)».\n"
-							"Если это НЕ вы — нажмите «Session Lockdown» (сброс доступен, если текущей сессии >24ч)."_q,
-						.confirmed = [=](Fn<void()> &&close) {
-							close();
-							if (const auto s = weakSess.get()) {
-								SweepFreshForeignSessions(s, 3600, weakCtrl);
-							}
-						},
-						.cancelled = [=](Fn<void()> &&close) {
-							auto cfg = LoadWave26Config();
-							cfg.insert(u"lockdownPausedUntilUnix"_q, double(QDateTime::currentSecsSinceEpoch() + 900));
-							SaveWave26Config(cfg);
-							if (const auto c = weakCtrl.get()) {
-								c->showToast(u"Lockdown на паузе 15 мин — вход с другого устройства разрешён"_q);
-							}
-							close();
-						},
-						.confirmText = u"Session Lockdown"_q,
-						.cancelText = u"Это я (пауза 15м)"_q,
-						.confirmStyle = &st::attentionBoxButton,
-						.title = u"Перехват кода входа 777000"_q,
-					}));
+	if (chatDid == 777000 && !item->out()) {
+		const auto msgAgeSec = base::unixtime::now() - item->date();
+		// Only alert on brand-new live codes (<90s old), never on history synced when opening the app!
+		if (msgAgeSec >= -30 && msgAgeSec <= 90) {
+			const auto text = item->originalText().text;
+			static const QRegularExpression kLoginCodeRe(
+				u"(?:Login code|Код для входа|код подтверждения)[^0-9]{0,24}(\\d{5})"_q,
+				QRegularExpression::CaseInsensitiveOption);
+			if (kLoginCodeRe.match(text).hasMatch()) {
+				EnsureFastCache();
+				if (!FastCache().autoLockdown777000) {
+					return;
+				}
+				const auto msgKey = u"%1_%2"_q.arg(VisualDialogId(peer->session().user())).arg(item->id.bare);
+				auto cfgSeen = LoadWave26Config();
+				const auto lastSeenKey = cfgSeen.value(u"lastSeen777000MsgKey"_q).toString();
+				if (lastSeenKey == msgKey) {
+					return;
+				}
+				cfgSeen.insert(u"lastSeen777000MsgKey"_q, msgKey);
+				SaveWave26Config(cfgSeen);
+
+				const auto nowUnix = QDateTime::currentSecsSinceEpoch();
+				if (FastCache().lockdownPausedUntilUnix > nowUnix) {
+					return;
+				}
+				auto &session = peer->session();
+				if (const auto win = Core::App().activePrimaryWindow()) {
+					if (const auto ctrl = win->sessionController()) {
+						const auto weakCtrl = base::make_weak(ctrl);
+						const auto weakSess = base::make_weak(&session);
+						// Never auto-kick sessions silently before explicit user confirmation!
+						ctrl->show(Ui::MakeConfirmBox({
+							.text = u"ТРЕВОГА БЕЗОПАСНОСТИ (#1749)\n\n"
+								"От Telegram (777000) только что поступил код входа в аккаунт.\n"
+								"Никакие сессии не сброшены автоматически.\n\n"
+								"Если это ВЫ входите с другого клиента — нажмите «Это я (пауза 15м)».\n"
+								"Если это НЕ вы — нажмите «Session Lockdown» (сброс доступен, если текущей сессии >24ч)."_q,
+							.confirmed = [=](Fn<void()> &&close) {
+								close();
+								if (const auto s = weakSess.get()) {
+									SweepFreshForeignSessions(s, 3600, weakCtrl);
+								}
+							},
+							.cancelled = [=](Fn<void()> &&close) {
+								auto cfg = LoadWave26Config();
+								cfg.insert(u"lockdownPausedUntilUnix"_q, double(QDateTime::currentSecsSinceEpoch() + 900));
+								SaveWave26Config(cfg);
+								if (const auto c = weakCtrl.get()) {
+									c->showToast(u"Lockdown на паузе 15 мин — вход с другого устройства разрешён"_q);
+								}
+								close();
+							},
+							.confirmText = u"Session Lockdown"_q,
+							.cancelText = u"Это я (пауза 15м)"_q,
+							.confirmStyle = &st::attentionBoxButton,
+							.title = u"Перехват кода входа 777000"_q,
+						}));
+					}
 				}
 			}
 		}

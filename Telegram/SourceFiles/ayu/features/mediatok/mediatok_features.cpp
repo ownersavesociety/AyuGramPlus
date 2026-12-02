@@ -6110,6 +6110,7 @@ void BindSectionCustomIcon(
 	}
 	const auto &st = stPtr ? *stPtr : st::settingsButton;
 
+	const int maxIconSide = style::ConvertScale(56);
 	QPointer<QWidget> defaultIcon;
 	for (auto *obj : button->children()) {
 		auto *w = qobject_cast<QWidget*>(obj);
@@ -6118,8 +6119,8 @@ void BindSectionCustomIcon(
 		}
 		if (w->testAttribute(Qt::WA_TransparentForMouseEvents)
 			&& !dynamic_cast<Ui::FlatLabel*>(w)
-			&& w->width() > 0 && w->width() <= 40
-			&& w->height() > 0 && w->height() <= 40) {
+			&& w->width() > 0 && w->width() <= maxIconSide
+			&& w->height() > 0 && w->height() <= maxIconSide) {
 			defaultIcon = w;
 			break;
 		}
@@ -6127,16 +6128,20 @@ void BindSectionCustomIcon(
 
 	const auto overlay = Ui::CreateChild<Ui::RpWidget>(button);
 	const QPointer<Ui::RpWidget> weakOverlay = overlay;
-	constexpr int kSide = 24;
+	const int side = (defaultIcon && defaultIcon->width() >= style::ConvertScale(18))
+		? std::clamp(defaultIcon->width(), style::ConvertScale(20), style::ConvertScale(32))
+		: style::ConvertScale(24);
 	overlay->setAttribute(Qt::WA_TransparentForMouseEvents);
-	overlay->resize(kSide, kSide);
+	overlay->resize(side, side);
+	overlay->raise();
 
 	button->sizeValue(
 	) | rpl::on_next([=, left = st.iconLeft](QSize size) {
 		if (weakOverlay) {
+			const int x = (defaultIcon && defaultIcon->x() > 0) ? defaultIcon->x() : left;
 			weakOverlay->moveToLeft(
-				left,
-				(size.height() - kSide) / 2,
+				x,
+				(size.height() - side) / 2,
 				size.width());
 		}
 	}, overlay->lifetime());
@@ -6155,9 +6160,10 @@ void BindSectionCustomIcon(
 			QPainter::Antialiasing | QPainter::SmoothPixmapTransform,
 			true);
 		QPainterPath clip;
-		clip.addRoundedRect(QRectF(0.0, 0.0, double(kSide), double(kSide)), 6.0, 6.0);
+		const double radius = double(side) * 0.25;
+		clip.addRoundedRect(QRectF(0.0, 0.0, double(side), double(side)), radius, radius);
 		p.setClipPath(clip);
-		p.drawImage(QRectF(0.0, 0.0, double(kSide), double(kSide)), img);
+		p.drawImage(QRectF(0.0, 0.0, double(side), double(side)), img);
 	}, overlay->lifetime());
 
 	SectionIconsChangedStream().events_starting_with(
