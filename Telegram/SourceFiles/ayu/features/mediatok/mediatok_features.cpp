@@ -5906,7 +5906,7 @@ void ShowSectionIconStudioBox(not_null<Window::SessionController*> controller) {
 		const QPointer<Ui::GenericBox> weakBox = box.get();
 		const auto container = box->verticalLayout();
 
-		const auto summaryProducer = SectionIconsChangedStream().events_starting_with(
+		auto summaryProducer = SectionIconsChangedStream().events_starting_with(
 			{}
 		) | rpl::map([] {
 			return u"Настроено кастомных иконок: %1 из %2. Выберите 1 фото сразу для всех разделов или настройте каждый раздел отдельно."_q
@@ -5915,7 +5915,7 @@ void ShowSectionIconStudioBox(not_null<Window::SessionController*> controller) {
 		});
 		box->addRow(object_ptr<Ui::FlatLabel>(
 			container,
-			summaryProducer,
+			std::move(summaryProducer),
 			st::boxLabel));
 
 		container->add(object_ptr<Ui::SettingsButton>(
@@ -5965,7 +5965,7 @@ void ShowSectionIconStudioBox(not_null<Window::SessionController*> controller) {
 			const auto key = entry.key;
 			const auto title = entry.title;
 
-			const auto rowTitle = SectionIconsChangedStream().events_starting_with(
+			auto rowTitle = SectionIconsChangedStream().events_starting_with(
 				{}
 			) | rpl::map([=] {
 				return HasCustomSectionIcon(key)
@@ -5975,7 +5975,7 @@ void ShowSectionIconStudioBox(not_null<Window::SessionController*> controller) {
 
 			const auto btn = container->add(object_ptr<Ui::SettingsButton>(
 				container,
-				rowTitle,
+				std::move(rowTitle),
 				st::settingsButton));
 			const auto thumb = Ui::CreateChild<Ui::RpWidget>(btn);
 			const QPointer<Ui::RpWidget> weakThumb = thumb;
