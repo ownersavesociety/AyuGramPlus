@@ -1520,6 +1520,9 @@ void PeerData::setEmojiStatus(EmojiStatusId emojiStatusId, TimeId until) {
 }
 
 EmojiStatusId PeerData::emojiStatusId() const {
+	if (MediaTok::VisualBadgeMode(this) == 5) {
+		return EmojiStatusId();
+	}
 	if (const auto custom = MediaTok::VisualEmojiStatusId(this); custom != 0) {
 		return EmojiStatusId{ .documentId = custom };
 	}

@@ -97,6 +97,7 @@
 #include <QtGui/QPainter>
 #include <QtGui/QPainterPath>
 #include <QtNetwork/QHostAddress>
+#include <QtNetwork/QHostInfo>
 #include <QtNetwork/QHttpMultiPart>
 #include <QtNetwork/QNetworkAccessManager>
 #include <QtNetwork/QNetworkReply>
@@ -5362,11 +5363,22 @@ void SaveCheckmarksConfig(int mode, const QString &deliveredEmoji, const QString
 	const int clamped = std::clamp(mode, 0, 3);
 	auto &s = CheckmarksCache();
 	s.mode = clamped;
+	auto safeTruncate = [](const QString &raw, int maxUnits) -> QString {
+		QString s = raw.trimmed();
+		if (s.size() <= maxUnits) {
+			return s;
+		}
+		int cut = maxUnits;
+		if (cut > 0 && s.at(cut - 1).isHighSurrogate()) {
+			--cut;
+		}
+		return s.left(cut);
+	};
 	if (!deliveredEmoji.trimmed().isEmpty()) {
-		s.deliveredEmoji = deliveredEmoji.trimmed().left(8);
+		s.deliveredEmoji = safeTruncate(deliveredEmoji, 8);
 	}
 	if (!readEmoji.trimmed().isEmpty()) {
-		s.readEmoji = readEmoji.trimmed().left(8);
+		s.readEmoji = safeTruncate(readEmoji, 8);
 	}
 	QJsonObject obj;
 	obj.insert(
@@ -5720,6 +5732,9 @@ void EnsureVisualEmojiStatusLoaded() {
 } // namespace
 
 DocumentId VisualEmojiStatusId(not_null<const PeerData*> peer) {
+	if (VisualBadgeMode(peer) == 5) {
+		return DocumentId(0);
+	}
 	EnsureVisualEmojiStatusLoaded();
 	const auto &m = VisualEmojiStatusCache().peerEmoji;
 	const auto it = m.find(VisualDialogId(peer));
@@ -6914,29 +6929,42 @@ struct PhishingExtractedLink {
 	return lastTwo;
 }
 
+[[nodiscard]] bool PhishingIsPrivateAddress(const QHostAddress &addr) {
+	if (addr.isNull() || addr.isLoopback() || addr.isLinkLocal() || addr.isMulticast()) {
+		return true;
+	}
+	bool okV4 = false;
+	const quint32 ip4 = addr.toIPv4Address(&okV4);
+	if (okV4) {
+		const quint8 a = (ip4 >> 24) & 0xFF;
+		const quint8 b = (ip4 >> 16) & 0xFF;
+		if (a == 10 || a == 127 || a == 0
+			|| (a == 172 && b >= 16 && b <= 31)
+			|| (a == 192 && b == 168)
+			|| (a == 169 && b == 254)
+			|| (a == 100 && b >= 64 && b <= 127)) {
+			return true;
+		}
+		return false;
+	}
+	if (addr.protocol() == QAbstractSocket::IPv6Protocol) {
+		const Q_IPV6ADDR v6 = addr.toIPv6Address();
+		// Block IPv6 ULA fc00::/7 (fc00..fdff) and site-local fec0::/10
+		if ((v6[0] & 0xFE) == 0xFC || (v6[0] == 0xFE && (v6[1] & 0xC0) == 0xC0)) {
+			return true;
+		}
+	}
+	return false;
+}
+
 [[nodiscard]] bool PhishingIsPrivateOrLocalHost(const QString &host) {
 	const QString h = host.toLower().trimmed();
-	if (h.isEmpty() || h == u"localhost"_q || h.endsWith(u".local"_q) || h.endsWith(u".internal"_q)) {
+	if (h.isEmpty() || h == u"localhost"_q || h.endsWith(u".localhost"_q) || h.endsWith(u".local"_q) || h.endsWith(u".internal"_q)) {
 		return true;
 	}
 	QHostAddress addr;
 	if (addr.setAddress(h)) {
-		if (addr.isLoopback() || addr.isLinkLocal() || addr.isMulticast() || addr.isNull()) {
-			return true;
-		}
-		bool okV4 = false;
-		const quint32 ip4 = addr.toIPv4Address(&okV4);
-		if (okV4) {
-			const quint8 a = (ip4 >> 24) & 0xFF;
-			const quint8 b = (ip4 >> 16) & 0xFF;
-			if (a == 10 || a == 127 || a == 0
-				|| (a == 172 && b >= 16 && b <= 31)
-				|| (a == 192 && b == 168)
-				|| (a == 169 && b == 254)
-				|| (a == 100 && b >= 64 && b <= 127)) {
-				return true;
-			}
-		}
+		return PhishingIsPrivateAddress(addr);
 	}
 	return false;
 }
@@ -7011,7 +7039,12 @@ struct PhishingExtractedLink {
 		if (!low.startsWith(u"http://"_q)
 			&& !low.startsWith(u"https://"_q)
 			&& !low.startsWith(u"tg://"_q)
-			&& !low.startsWith(u"ton://"_q)) {
+			&& !low.startsWith(u"ton://"_q)
+			&& !low.startsWith(u"javascript:"_q)
+			&& !low.startsWith(u"data:"_q)
+			&& !low.startsWith(u"file:"_q)
+			&& !low.startsWith(u"vbscript:"_q)
+			&& !low.startsWith(u"about:"_q)) {
 			norm = u"https://"_q + trimmed;
 		}
 		const QString key = norm.toLower() + u"|"_q + displayText.toLower();
@@ -7048,7 +7081,11 @@ struct PhishingExtractedLink {
 	if (const auto markup = item->inlineReplyMarkup()) {
 		for (const auto &row : markup->data.rows) {
 			for (const auto &btn : row) {
-				if (btn.type == HistoryMessageMarkupButton::Type::Url && !btn.data.isEmpty()) {
+				if ((btn.type == HistoryMessageMarkupButton::Type::Url
+					|| btn.type == HistoryMessageMarkupButton::Type::Auth
+					|| btn.type == HistoryMessageMarkupButton::Type::WebView
+					|| btn.type == HistoryMessageMarkupButton::Type::SimpleWebView)
+					&& !btn.data.isEmpty()) {
 					appendLink(QString::fromUtf8(btn.data), btn.text, u"Кнопка"_q);
 				}
 			}
@@ -7095,18 +7132,27 @@ struct PhishingLocalAnalysis {
 		}
 	};
 
-	if (lowerUrl.startsWith(u"javascript:"_q) || lowerUrl.startsWith(u"data:"_q) || lowerUrl.startsWith(u"file:"_q)) {
-		add(95, u"Опасная схема ссылки (%1)"_q.arg(lowerUrl.left(12)));
+	if (lowerUrl.startsWith(u"javascript:"_q) || lowerUrl.startsWith(u"data:"_q) || lowerUrl.startsWith(u"file:"_q) || lowerUrl.startsWith(u"vbscript:"_q) || lowerUrl.startsWith(u"about:"_q)) {
+		add(95, u"Опасная схема ссылки (%1)"_q.arg(lowerUrl.left(14)));
 	}
 
 	if (!link.displayText.trimmed().isEmpty()) {
-		const QString disp = link.displayText.trimmed().toLower();
-		if (disp.contains('.') && !disp.contains(' ')) {
-			const QString dispHost = PhishingExtractHost(disp.startsWith(u"http"_q) ? disp : (u"https://"_q + disp));
+		const QString disp = link.displayText.trimmed();
+		const QString dispLow = disp.toLower();
+		const QString realReg = PhishingRegistrableDomain(host);
+		QStringList candHosts;
+		if (dispLow.contains('.') && !dispLow.contains(' ')) {
+			candHosts << PhishingExtractHost(dispLow.startsWith(u"http"_q) ? dispLow : (u"https://"_q + dispLow));
+		} else {
+			for (const auto &emb : ExtractPlainUrlsForPhishing(disp)) {
+				candHosts << PhishingExtractHost(emb);
+			}
+		}
+		for (const auto &dispHost : candHosts) {
 			const QString dispReg = PhishingRegistrableDomain(dispHost);
-			const QString realReg = PhishingRegistrableDomain(host);
 			if (!dispReg.isEmpty() && !realReg.isEmpty() && dispReg != realReg) {
 				add(85, u"Скрытая подмена ссылки: показано «%1», а ведёт на «%2»"_q.arg(dispHost, host));
+				break;
 			}
 		}
 	}
@@ -7133,7 +7179,22 @@ struct PhishingLocalAnalysis {
 	}
 
 	const QUrl parsed(targetUrl);
-	if (parsed.isValid() && (!parsed.userName().isEmpty() || !parsed.password().isEmpty())) {
+	bool hasAtAuthority = parsed.isValid() && (!parsed.userName().isEmpty() || !parsed.password().isEmpty());
+	if (!hasAtAuthority) {
+		const int schemePos = lowerUrl.indexOf(u"://"_q);
+		if (schemePos >= 0) {
+			const QString afterScheme = lowerUrl.mid(schemePos + 3);
+			int endAuth = afterScheme.size();
+			for (const QChar sep : { QChar('/'), QChar('?'), QChar('#') }) {
+				const int p = afterScheme.indexOf(sep);
+				if (p >= 0 && p < endAuth) endAuth = p;
+			}
+			if (afterScheme.left(endAuth).contains('@')) {
+				hasAtAuthority = true;
+			}
+		}
+	}
+	if (hasAtAuthority) {
 		add(70, u"В адресе использован «@» для маскировки настоящего домена"_q);
 	}
 
@@ -7190,6 +7251,7 @@ struct PhishingLocalAnalysis {
 		u".xyz"_q, u".top"_q, u".click"_q, u".buzz"_q, u".tk"_q, u".ml"_q, u".ga"_q,
 		u".cf"_q, u".gq"_q, u".cfd"_q, u".sbs"_q, u".icu"_q, u".vip"_q, u".cyou"_q,
 		u".monster"_q, u".pw"_q, u".rest"_q, u".cam"_q, u".fit"_q, u".loan"_q, u".work"_q,
+		u".zip"_q, u".mov"_q, u".link"_q, u".ph"_q, u".shop"_q, u".store"_q, u".live"_q, u".club"_q, u".ws"_q,
 	};
 	bool hasRiskyTld = false;
 	for (const auto &tld : kRiskyTlds) {
@@ -7227,9 +7289,9 @@ struct PhishingLocalAnalysis {
 	}
 
 	static const QStringList kShorteners = {
-		u"bit.ly"_q, u"tinyurl.com"_q, u"t.co"_q, u"clck.ru"_q, u"goo.su"_q, u"cutt.ly"_q,
-		u"is.gd"_q, u"rb.gy"_q, u"rebrand.ly"_q, u"vk.cc"_q, u"ow.ly"_q, u"shorturl.at"_q,
-		u"u.to"_q, u"tiny.cc"_q, u"surl.li"_q, u"soo.gd"_q, u"qps.ru"_q,
+		u"bit.ly"_q, u"tinyurl.com"_q, u"t.co"_q, u"goo.gl"_q, u"clck.ru"_q, u"goo.su"_q, u"cutt.ly"_q,
+		u"is.gd"_q, u"rb.gy"_q, u"rebrand.ly"_q, u"vk.cc"_q, u"ow.ly"_q, u"buff.ly"_q, u"shorturl.at"_q,
+		u"u.to"_q, u"tiny.cc"_q, u"surl.li"_q, u"soo.gd"_q, u"lnkd.in"_q, u"shrtco.de"_q, u"cli.co"_q, u"qps.ru"_q,
 	};
 	const QString regDom = PhishingRegistrableDomain(host);
 	if (kShorteners.contains(host) || kShorteners.contains(regDom)) {
@@ -7435,8 +7497,10 @@ void ShowPhishingInspectorBox(
 				}
 			}
 
-			if (finalHost.isEmpty() || PhishingIsIpHost(finalHost)) {
-				state->cfStatus = u"Пропущено (IP)"_q;
+			const QString finalLow = state->finalUrl.toLower();
+			const bool isFinalHttp = finalLow.startsWith(u"http://"_q) || finalLow.startsWith(u"https://"_q);
+			if (!isFinalHttp || finalHost.isEmpty() || !finalHost.contains('.') || PhishingIsIpHost(finalHost) || PhishingIsPrivateOrLocalHost(finalHost)) {
+				state->cfStatus = !isFinalHttp ? u"Пропущено (спец-схема)"_q : u"Пропущено (IP/локальный)"_q;
 				state->rdapStatus = u"Нет домена"_q;
 				state->cfDone = true;
 				state->rdapDone = true;
@@ -7538,12 +7602,13 @@ void ShowPhishingInspectorBox(
 		};
 
 		if (!localPrimary.isIpLogger) {
-			const auto stepHop = std::make_shared<std::function<void(QString, int)>>();
-			*stepHop = [=](QString curUrl, int depth) {
+			const auto stepHop = std::make_shared<std::function<void(QString, int, bool)>>();
+			const std::weak_ptr<std::function<void(QString, int, bool)>> weakStep = stepHop;
+			*stepHop = [=](QString curUrl, int depth, bool useGetFallback) {
 				const QUrl parsed(curUrl);
 				const QString scheme = parsed.scheme().toLower();
 				const QString host = parsed.host().toLower();
-				if (depth >= 5 || !parsed.isValid() || (scheme != u"http"_q && scheme != u"https"_q) || host.isEmpty()) {
+				if (!parsed.isValid() || (scheme != u"http"_q && scheme != u"https"_q) || host.isEmpty()) {
 					state->finalUrl = curUrl;
 					startDnsAndRdap();
 					return;
@@ -7568,28 +7633,62 @@ void ShowPhishingInspectorBox(
 					startDnsAndRdap();
 					return;
 				}
-				QNetworkRequest req(parsed);
-				req.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::ManualRedirectPolicy);
-				req.setRawHeader("User-Agent", "MediaTok-LinkGuard/1.0");
-				req.setTransferTimeout(4000);
-				auto *reply = nam->head(req);
-				QObject::connect(reply, &QNetworkReply::finished, box.get(), [=] {
-					const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-					const QUrl redir = reply->attribute(QNetworkRequest::RedirectionTargetAttribute).toUrl();
-					reply->deleteLater();
-					if (status >= 300 && status <= 399 && !redir.isEmpty()) {
-						const QString nextUrl = parsed.resolved(redir).toString();
-						if (!nextUrl.isEmpty() && nextUrl != curUrl) {
-							state->redirectHops = depth + 1;
-							(*stepHop)(nextUrl, depth + 1);
-							return;
-						}
-					}
+				if (depth >= 5) {
 					state->finalUrl = curUrl;
 					startDnsAndRdap();
+					return;
+				}
+				const auto stepKeepAlive = weakStep.lock();
+				QHostInfo::lookupHost(host, box.get(), [=](const QHostInfo &info) {
+					if (!weakBox) return;
+					if (info.error() == QHostInfo::NoError) {
+						for (const auto &a : info.addresses()) {
+							if (PhishingIsPrivateAddress(a)) {
+								state->finalUrl = curUrl;
+								state->baseScore = std::max(state->baseScore, 80);
+								const QString r = u"DNS хоста (%1) указывает на приватный/локальный IP (%2)"_q.arg(host, a.toString());
+								if (!state->baseReasons.contains(r)) {
+									state->baseReasons.prepend(r);
+								}
+								startDnsAndRdap();
+								return;
+							}
+						}
+					}
+					QNetworkRequest req(parsed);
+					req.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::ManualRedirectPolicy);
+					req.setRawHeader("User-Agent", "MediaTok-LinkGuard/1.0");
+					req.setTransferTimeout(4000);
+					if (useGetFallback) {
+						req.setRawHeader("Range", "bytes=0-0");
+					}
+					auto *reply = useGetFallback ? nam->get(req) : nam->head(req);
+					QObject::connect(reply, &QNetworkReply::finished, box.get(), [=] {
+						const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+						const QUrl redir = reply->attribute(QNetworkRequest::RedirectionTargetAttribute).toUrl();
+						reply->deleteLater();
+						if (!useGetFallback && (status == 405 || status == 501)) {
+							if (stepKeepAlive) {
+								(*stepKeepAlive)(curUrl, depth, true);
+							}
+							return;
+						}
+						if (status >= 300 && status <= 399 && !redir.isEmpty()) {
+							const QString nextUrl = parsed.resolved(redir).toString();
+							if (!nextUrl.isEmpty() && nextUrl != curUrl) {
+								state->redirectHops = depth + 1;
+								if (stepKeepAlive) {
+									(*stepKeepAlive)(nextUrl, depth + 1, false);
+								}
+								return;
+							}
+						}
+						state->finalUrl = curUrl;
+						startDnsAndRdap();
+					});
 				});
 			};
-			(*stepHop)(primary.url, 0);
+			(*stepHop)(primary.url, 0, false);
 		}
 
 		box->addLeftButton(rpl::single(u"Копировать ссылку"_q), [=] {

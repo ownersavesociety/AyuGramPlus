@@ -65,6 +65,7 @@
 #include <algorithm>
 #include <cmath>
 #include <deque>
+#include <iterator>
 #include <map>
 #include <set>
 #include <unordered_set>
@@ -1531,7 +1532,7 @@ void ShowVisualGiftSenderBox(not_null<Window::SessionController*> controller, Pe
 
 		box->verticalLayout()->add(object_ptr<Ui::SettingsButton>(
 			box,
-			rpl::single(u"Каталог коллекционных NFT (85+ коллекций Telegram)..."_q),
+			rpl::single(u"Каталог коллекционных NFT (90 коллекций Telegram)..."_q),
 			st::infoProfileButton))->setClickedCallback([=] {
 			const auto caption = captionField->getLastText().trimmed();
 			const bool hideName = anonCheck->checked();
@@ -1745,8 +1746,10 @@ void ShowVisualGiftSenderBox(not_null<Window::SessionController*> controller, Pe
 									rpl::single(label),
 									st::infoProfileButton))->setClickedCallback([=] {
 									cbox->closeBox();
-									if (const auto dest = ctrl->session().data().peerLoaded(targetPeerId)) {
-										DeliverNativeStarGiftInChat(ctrl, dest, rawGift, false, caption, hideName);
+									if (const auto cNow = weakCtrl.get()) {
+										if (const auto dest = cNow->session().data().peerLoaded(targetPeerId)) {
+											DeliverNativeStarGiftInChat(cNow, dest, rawGift, false, caption, hideName);
+										}
 									}
 								});
 							}, [](const auto &) {});

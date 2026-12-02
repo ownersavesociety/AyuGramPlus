@@ -218,7 +218,7 @@ void ReloadFastCacheFromJson(const QJsonObject &cfg) {
 	c.guardUniqueTransfer = cfg.value(u"guardUniqueGiftTransfer"_q).toBool(true);
 	c.warnInviteRequest = cfg.value(u"warnInviteRequestNeeded"_q).toBool(true);
 	c.preSendPiiGuard = cfg.value(u"preSendPiiGuard"_q).toBool(false);
-	c.autoLockdown777000 = cfg.value(u"autoLockdown777000"_q).toBool(false);
+	c.autoLockdown777000 = cfg.value(u"autoLockdown777000"_q).toBool(true);
 	c.onlinePingEnabled = cfg.value(u"onlinePingEnabled"_q).toBool(true);
 	c.antiCasinoEnabled = cfg.value(u"antiCasinoEnabled"_q).toBool(false);
 	c.keywordFilterRaw = cfg.value(u"keywordFilterRaw"_q).toString().trimmed();
@@ -1597,11 +1597,26 @@ void ShowProfileNetWorthBox(
 					return (double(minorAmount) / 100.0) / std::max(10.0, tonRub);
 				} else if (cur == u"EUR"_q) {
 					return ((double(minorAmount) / 100.0) * 1.08) / std::max(0.2, tonUsd);
+				} else if (cur == u"GBP"_q) {
+					return ((double(minorAmount) / 100.0) * 1.27) / std::max(0.2, tonUsd);
 				} else if (cur == u"XTR"_q) {
 					return (double(minorAmount) * 0.015) / std::max(0.2, tonUsd);
+				} else if (cur == u"JPY"_q) {
+					return (double(minorAmount) / 150.0) / std::max(0.2, tonUsd);
+				} else if (cur == u"KRW"_q) {
+					return (double(minorAmount) / 1380.0) / std::max(0.2, tonUsd);
+				} else if (cur == u"KZT"_q) {
+					return ((double(minorAmount) / 100.0) / 490.0) / std::max(0.2, tonUsd);
+				} else if (cur == u"UAH"_q) {
+					return ((double(minorAmount) / 100.0) / 41.0) / std::max(0.2, tonUsd);
+				} else if (cur == u"TRY"_q) {
+					return ((double(minorAmount) / 100.0) / 34.0) / std::max(0.2, tonUsd);
+				} else if (cur == u"KWD"_q || cur == u"BHD"_q || cur == u"OMR"_q) {
+					return ((double(minorAmount) / 1000.0) * 3.0) / std::max(0.2, tonUsd);
+				} else if (cur == u"VND"_q || cur == u"CLP"_q || cur == u"ISK"_q || cur == u"HUF"_q) {
+					return 0.0; // Unknown zero-decimal FX rate: fall back to USD/catalog estimate
 				}
-				// Unknown fiat currency: minor units are cents (~USD order)
-				return (double(minorAmount) / 100.0) / std::max(0.2, tonUsd);
+				return 0.0;
 			};
 
 			auto fallbackFloorTon = [](const QString &slugRaw, const QString &backdropName, int number) -> double {
@@ -1916,6 +1931,9 @@ void ShowProfileNetWorthBox(
 				ctrl->session().api().request(MTPpayments_GetUniqueStarGiftValueInfo(
 					MTP_string(slug)
 				)).done([=](const MTPpayments_UniqueStarGiftValueInfo &valRes) {
+					if (state->finished) {
+						return;
+					}
 					const auto &vd = valRes.data();
 					const auto cur = qs(vd.vcurrency());
 					const auto floorAmt = vd.vfloor_price().value_or_empty();
@@ -1942,6 +1960,9 @@ void ShowProfileNetWorthBox(
 						renderResult();
 					}
 				}).fail([=](const MTP::Error &) {
+					if (state->finished) {
+						return;
+					}
 					if (--state->remaining <= 0) {
 						renderResult();
 					}
@@ -3021,7 +3042,13 @@ void SweepFreshForeignSessions(
 				break;
 			}
 		}
-		int terminated = 0;
+		struct ResetStats {
+			int pending = 0;
+			int succeeded = 0;
+			int skippedTrusted = 0;
+			bool freshForbidden = false;
+		};
+		std::vector<int64> targetHashes;
 		int skippedTrusted = 0;
 		for (const auto &auth : res.data().vauthorizations().v) {
 			const auto &d = auth.data();
@@ -3042,25 +3069,47 @@ void SweepFreshForeignSessions(
 			if (d.is_password_pending() || age <= maxAgeSeconds) {
 				const auto hash = d.vhash().v;
 				if (hash != 0) {
-					++terminated;
-					s->api().request(MTPaccount_ResetAuthorization(MTP_long(hash))).fail([weakCtrl](const MTP::Error &err) {
-						if (err.type().contains(u"FRESH_RESET_AUTHORISATION_FORBIDDEN"_q)) {
-							if (const auto c = weakCtrl.get()) {
-								c->showToast(u"Telegram запрещает сброс чужих сессий, пока вашей текущей сессии меньше 24 часов"_q);
-							}
-						}
-					}).send();
+					targetHashes.push_back(hash);
 				}
 			}
 		}
-		if (const auto c = weakCtrl.get()) {
-			if (terminated > 0) {
-				c->showToast(u"Session Lockdown: сброшено %1 чужих сессий (пропущено из вайтлиста: %2)"_q.arg(terminated).arg(skippedTrusted));
-			} else if (skippedTrusted > 0) {
-				c->showToast(u"Session Lockdown: все %1 сессий в белом списке"_q.arg(skippedTrusted));
-			} else {
-				c->showToast(u"Session Lockdown: свежих подозрительных сессий не обнаружено"_q);
+		if (targetHashes.empty()) {
+			if (const auto c = weakCtrl.get()) {
+				if (skippedTrusted > 0) {
+					c->showToast(u"Session Lockdown: все %1 сессий в белом списке"_q.arg(skippedTrusted));
+				} else {
+					c->showToast(u"Session Lockdown: свежих подозрительных сессий не обнаружено"_q);
+				}
 			}
+			return;
+		}
+		const auto stats = std::make_shared<ResetStats>();
+		stats->pending = int(targetHashes.size());
+		stats->skippedTrusted = skippedTrusted;
+		auto maybeFinish = [=] {
+			if (--stats->pending > 0) return;
+			if (const auto c = weakCtrl.get()) {
+				if (stats->freshForbidden) {
+					c->showToast(u"Telegram запрещает сброс чужих сессий (<24ч). Сброшено: %1"_q.arg(stats->succeeded));
+				} else if (stats->succeeded > 0) {
+					c->showToast(u"Session Lockdown: сброшено %1 чужих сессий (в белом списке: %2)"_q
+						.arg(stats->succeeded)
+						.arg(stats->skippedTrusted));
+				} else {
+					c->showToast(u"Session Lockdown: не удалось сбросить сторонние сессии"_q);
+				}
+			}
+		};
+		for (const auto hash : targetHashes) {
+			s->api().request(MTPaccount_ResetAuthorization(MTP_long(hash))).done([=] {
+				++stats->succeeded;
+				maybeFinish();
+			}).fail([=](const MTP::Error &err) {
+				if (err.type().contains(u"FRESH_RESET_AUTHORISATION_FORBIDDEN"_q)) {
+					stats->freshForbidden = true;
+				}
+				maybeFinish();
+			}).send();
 		}
 	}).send();
 }
@@ -5425,6 +5474,9 @@ void OnWave26_27IncomingMessage(not_null<HistoryItem*> item) {
 			QRegularExpression::CaseInsensitiveOption);
 		if (kLoginCodeRe.match(text).hasMatch()) {
 			EnsureFastCache();
+			if (!FastCache().autoLockdown777000) {
+				return;
+			}
 			const auto nowUnix = QDateTime::currentSecsSinceEpoch();
 			if (FastCache().lockdownPausedUntilUnix > nowUnix) {
 				return;
