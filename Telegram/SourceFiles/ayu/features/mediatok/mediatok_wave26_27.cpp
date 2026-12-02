@@ -154,6 +154,14 @@ QNetworkAccessManager &Wave26Net() {
 	return cWorkingDir() + u"tdata/mediatok_pro_guard.json"_q;
 }
 
+[[nodiscard]] QString OtcBlacklistPath() {
+	return cWorkingDir() + u"tdata/mediatok_otc_blacklist.json"_q;
+}
+
+[[nodiscard]] QString TextSnippetsPath() {
+	return cWorkingDir() + u"tdata/mediatok_snippets.json"_q;
+}
+
 [[nodiscard]] QString ProAnchorPath() {
 	const auto appData = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
 	const auto baseDir = appData.isEmpty() ? (QDir::homePath() + u"/.mediatok"_q) : (appData + u"/MediaTok"_q);
@@ -1865,12 +1873,19 @@ void ShowProfileNetWorthBox(
 				const double totalTon = giftsTon + phoneTon + usernameTon;
 				const double totalUsd = totalTon * tonUsd;
 				const double totalRub = totalTon * tonRub;
+				const double netTon = totalTon * 0.95;
+				const double netUsd = totalUsd * 0.95;
+				const double netRub = totalRub * 0.95;
 
 				QString summary = u"Оценка портфеля «%1» (.networth)\n\n"_q.arg(p->name());
 				summary += u"Итого: %1 TON  |  $%2  |  %3 ₽\n"_q
 					.arg(QString::number(totalTon, 'f', 2))
 					.arg(QString::number(totalUsd, 'f', 2))
 					.arg(QString::number(totalRub, 'f', 0));
+				summary += u"Чистыми после комиссии -5%: %1 TON  |  $%2  |  %3 ₽\n"_q
+					.arg(QString::number(netTon, 'f', 2))
+					.arg(QString::number(netUsd, 'f', 2))
+					.arg(QString::number(netRub, 'f', 0));
 				summary += u"Курс: 1 TON = $%1 (~%2 ₽)\n\n"_q
 					.arg(QString::number(tonUsd, 'f', 2))
 					.arg(QString::number(tonRub, 'f', 0));
@@ -1890,11 +1905,36 @@ void ShowProfileNetWorthBox(
 					summary += u"\nАктивы (по убыванию цены):\n"_q + highlights.join('\n');
 				}
 
+				QStringList otcLines;
+				otcLines << u"Портфель %1 · Итого ~%2 TON (чистыми -5%: %3 TON)"_q
+					.arg(p->name(), QString::number(totalTon, 'f', 2), QString::number(netTon, 'f', 2));
+				for (int i = 0; i < highlights.size(); ++i) {
+					auto clean = highlights[i];
+					if (clean.startsWith(u"• "_q)) {
+						clean = clean.mid(2);
+					}
+					otcLines << u"%1. %2"_q.arg(i + 1).arg(clean);
+				}
+				const QString otcText = otcLines.join('\n');
+
 				c->show(Box([=](not_null<Ui::GenericBox*> box) {
 					box->setTitle(rpl::single(u"Net Worth профиля (.networth)"_q));
 					box->setWidth(st::boxWideWidth);
 					box->addRow(object_ptr<Ui::FlatLabel>(box, rpl::single(summary), st::boxLabel));
-					box->addButton(rpl::single(u"Скопировать оценку"_q), [=] {
+					box->addButton(rpl::single(u"Список OTC (#3053)"_q), [=] {
+						if (auto *cb = QGuiApplication::clipboard()) {
+							cb->setText(otcText);
+						}
+						if (const auto ctrlNow = weakCtrl.get()) {
+							ctrlNow->showToast(u"OTC-список NFT скопирован"_q);
+						}
+					});
+					if (!uname.isEmpty()) {
+						box->addButton(rpl::single(u"Fragment"_q), [=] {
+							QDesktopServices::openUrl(QUrl(u"https://fragment.com/username/%1"_q.arg(uname.toLower())));
+						});
+					}
+					box->addButton(rpl::single(u"Скопировать"_q), [=] {
 						if (auto *cb = QGuiApplication::clipboard()) {
 							cb->setText(summary);
 						}
@@ -5822,6 +5862,182 @@ bool HandleWave26_27OutgoingText(
 	if (cmd == u".uitweaks"_q || cmd == u".oled"_q) {
 		ShowUiVisualTweaksBox(controller);
 		return true;
+	}
+	if (cmd == u".diff"_q) {
+		const auto parts = rest.split(u"||"_q);
+		if (parts.size() < 2) {
+			controller->showToast(u"Формат: .diff старый текст || новый текст"_q);
+			return true;
+		}
+		const auto leftWords = parts[0].trimmed().split(QRegularExpression(u"\\s+"_q), Qt::SkipEmptyParts);
+		const auto rightWords = parts[1].trimmed().split(QRegularExpression(u"\\s+"_q), Qt::SkipEmptyParts);
+		QSet<QString> leftSet(leftWords.begin(), leftWords.end());
+		QSet<QString> rightSet(rightWords.begin(), rightWords.end());
+		QStringList removed, added;
+		for (const auto &w : leftWords) {
+			if (!rightSet.contains(w)) removed << (u"[-"_q + w + u"]"_q);
+		}
+		for (const auto &w : rightWords) {
+			if (!leftSet.contains(w)) added << (u"[+"_q + w + u"]"_q);
+		}
+		QString diffText;
+		if (removed.isEmpty() && added.isEmpty() && leftWords == rightWords) {
+			diffText = u"✅ Тексты полностью идентичны."_q;
+		} else {
+			diffText = u"− Удалено (%1): %2\n\n+ Добавлено (%3): %4"_q
+				.arg(removed.size())
+				.arg(removed.isEmpty() ? u"—"_q : removed.join(' '))
+				.arg(added.size())
+				.arg(added.isEmpty() ? u"—"_q : added.join(' '));
+		}
+		controller->show(Box([=](not_null<Ui::GenericBox*> box) {
+			box->setTitle(rpl::single(u"Сравнение текстов (.diff)"_q));
+			box->setWidth(st::boxWideWidth);
+			auto *lbl = box->addRow(object_ptr<Ui::FlatLabel>(box, rpl::single(diffText), st::boxLabel));
+			lbl->setSelectable(true);
+			box->addButton(rpl::single(u"Копировать"_q), [=] {
+				if (auto *cb = QGuiApplication::clipboard()) cb->setText(diffText);
+				controller->showToast(u"Diff скопирован"_q);
+			});
+			box->addLeftButton(rpl::single(u"Закрыть"_q), [=] { box->closeBox(); });
+		}));
+		return true;
+	}
+	if (cmd == u".blacklist"_q || cmd == u".bl"_q) {
+		auto obj = LoadJsonObj(OtcBlacklistPath());
+		const auto lowRest = rest.toLower();
+		if (lowRest.startsWith(u"add "_q)) {
+			const auto body = rest.mid(4).trimmed();
+			const int sp = body.indexOf(' ');
+			const auto idStr = (sp < 0 ? body : body.left(sp)).trimmed();
+			const auto reason = (sp < 0 ? u"OTC скам"_q : body.mid(sp + 1).trimmed());
+			bool okId = false;
+			const auto idNum = idStr.toLongLong(&okId);
+			if (okId && idNum != 0) {
+				obj.insert(QString::number(idNum), reason);
+				SaveJsonObj(OtcBlacklistPath(), obj);
+				controller->showToast(u"ID %1 добавлен в чёрный список OTC"_q.arg(idNum));
+				return true;
+			}
+		} else if (lowRest.startsWith(u"remove "_q) || lowRest.startsWith(u"del "_q)) {
+			const int sp = rest.indexOf(' ');
+			const auto idStr = (sp >= 0 ? rest.mid(sp + 1).trimmed() : QString());
+			if (obj.contains(idStr)) {
+				obj.remove(idStr);
+				SaveJsonObj(OtcBlacklistPath(), obj);
+				controller->showToast(u"ID %1 удалён из чёрного списка"_q.arg(idStr));
+				return true;
+			}
+		} else if (lowRest == u"clear"_q) {
+			SaveJsonObj(OtcBlacklistPath(), QJsonObject{});
+			controller->showToast(u"Чёрный список OTC очищен"_q);
+			return true;
+		}
+		QStringList lines;
+		const auto curId = QString::number(getDialogIdFromPeer(peer));
+		if (obj.contains(curId)) {
+			lines << u"🚨 ТЕКУЩИЙ ЧАТ (ID %1) В ЧЁРНОМ СПИСКЕ:\nПричина: %2\n"_q.arg(curId, obj.value(curId).toString());
+		} else {
+			lines << u"Текущий чат ID %1: в локальном ЧС не числится.\n"_q.arg(curId);
+		}
+		lines << u"Записей в ЧС: %1"_q.arg(obj.size());
+		for (auto it = obj.begin(); it != obj.end(); ++it) {
+			lines << u"• ID %1 — %2"_q.arg(it.key(), it.value().toString());
+		}
+		lines << u"\nКоманды:\n.bl add <user_id> <причина>\n.bl remove <user_id>\n.bl clear"_q;
+		const QString textOut = lines.join('\n');
+		controller->show(Box([=](not_null<Ui::GenericBox*> box) {
+			box->setTitle(rpl::single(u"Чёрный список OTC (.blacklist)"_q));
+			box->setWidth(st::boxWideWidth);
+			auto *lbl = box->addRow(object_ptr<Ui::FlatLabel>(box, rpl::single(textOut), st::boxLabel));
+			lbl->setSelectable(true);
+			box->addButton(rpl::single(u"Закрыть"_q), [=] { box->closeBox(); });
+		}));
+		return true;
+	}
+	if (cmd == u".snippets"_q) {
+		auto obj = LoadJsonObj(TextSnippetsPath());
+		const auto lowRest = rest.toLower();
+		if (lowRest.startsWith(u"add "_q)) {
+			const auto body = rest.mid(4).trimmed();
+			const int arrow = body.indexOf(u"=>"_q);
+			if (arrow > 0) {
+				const auto trig = body.left(arrow).trimmed();
+				const auto val = body.mid(arrow + 2).trimmed();
+				if (!trig.isEmpty() && !val.isEmpty()) {
+					obj.insert(trig, val);
+					SaveJsonObj(TextSnippetsPath(), obj);
+					controller->showToast(u"Сниппет «%1» сохранён"_q.arg(trig));
+					return true;
+				}
+			}
+		} else if (lowRest.startsWith(u"remove "_q) || lowRest.startsWith(u"del "_q)) {
+			const int sp = rest.indexOf(' ');
+			const auto trig = (sp >= 0 ? rest.mid(sp + 1).trimmed() : QString());
+			if (obj.contains(trig)) {
+				obj.remove(trig);
+				SaveJsonObj(TextSnippetsPath(), obj);
+				controller->showToast(u"Сниппет «%1» удалён"_q.arg(trig));
+				return true;
+			}
+		}
+		QStringList lines;
+		lines << u"Сохранённые сниппеты (%1):"_q.arg(obj.size());
+		for (auto it = obj.begin(); it != obj.end(); ++it) {
+			lines << u"• %1 → %2"_q.arg(it.key(), it.value().toString().left(60));
+		}
+		lines << u"\nКоманды:\n.snippets add /card => 2200 ...\n.snippets remove /card\n\nПри отправке одного триггера он сразу заменится на текст сниппета!"_q;
+		const QString textOut = lines.join('\n');
+		controller->show(Box([=](not_null<Ui::GenericBox*> box) {
+			box->setTitle(rpl::single(u"Быстрые сниппеты (.snippets)"_q));
+			box->setWidth(st::boxWideWidth);
+			auto *lbl = box->addRow(object_ptr<Ui::FlatLabel>(box, rpl::single(textOut), st::boxLabel));
+			lbl->setSelectable(true);
+			box->addButton(rpl::single(u"Закрыть"_q), [=] { box->closeBox(); });
+		}));
+		return true;
+	}
+	if (cmd == u".diag"_q) {
+		const auto cfg = LoadJsonObj(Wave26ConfigPath());
+		const qint64 nowSec = QDateTime::currentSecsSinceEpoch();
+		const qint64 lockStart = cfg.value(u"lockdownEnabledAt"_q).toInteger(0);
+		const qint64 ageHrs = (lockStart > 0) ? std::max<qint64>(0, (nowSec - lockStart) / 3600) : 0;
+		const QString diagText = u"MediaTok Windows Diagnostic (.diag)\n\n"
+			"Аккаунт ID: %1\n"
+			"Lockdown 24ч: %2\n"
+			"Папка tdata: %3\n"
+			"Активный чат ID: %4\n"
+			"ОС: %5"_q
+			.arg(session->userId().bare)
+			.arg(FastCache().autoLockdown777000
+				? u"ВКЛ (прошло ~%1 ч)"_q.arg(ageHrs)
+				: u"ВЫКЛ"_q)
+			.arg(cWorkingDir())
+			.arg(getDialogIdFromPeer(peer))
+			.arg(QSysInfo::prettyProductName());
+		controller->show(Box([=](not_null<Ui::GenericBox*> box) {
+			box->setTitle(rpl::single(u"Диагностика MediaTok (.diag)"_q));
+			box->setWidth(st::boxWideWidth);
+			auto *lbl = box->addRow(object_ptr<Ui::FlatLabel>(box, rpl::single(diagText), st::boxLabel));
+			lbl->setSelectable(true);
+			box->addButton(rpl::single(u"Копировать"_q), [=] {
+				if (auto *cb = QGuiApplication::clipboard()) cb->setText(diagText);
+				controller->showToast(u"Диагностика скопирована"_q);
+			});
+			box->addLeftButton(rpl::single(u"Закрыть"_q), [=] { box->closeBox(); });
+		}));
+		return true;
+	}
+
+	// #3179 Auto-expand quick text snippet trigger before sending
+	if (!trimmed.startsWith('.')) {
+		const auto snipObj = LoadJsonObj(TextSnippetsPath());
+		if (snipObj.contains(trimmed)) {
+			const auto expanded = snipObj.value(trimmed).toString();
+			if (!expanded.isEmpty() && expanded != trimmed) {
+				message.textWithTags = { expanded, {} };
+			}
+		}
 	}
 
 	// Interactive click/paste shortcut if user sends `mt-gift-pro://...` to Saved Messages

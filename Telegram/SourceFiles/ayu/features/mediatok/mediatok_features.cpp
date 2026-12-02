@@ -7443,6 +7443,79 @@ struct PhishingLocalAnalysis {
 	return out;
 }
 
+std::pair<QString, int> PhishingStripTrackers(const QString &urlString) {
+	static const QSet<QString> kTrackers = {
+		u"fbclid"_q, u"yclid"_q, u"gclid"_q, u"dclid"_q, u"msclkid"_q,
+		u"ttclid"_q, u"twclid"_q, u"mc_cid"_q, u"mc_eid"_q, u"igshid"_q,
+		u"igsh"_q, u"si"_q, u"_openstat"_q, u"ref_src"_q, u"ref"_q,
+		u"share_id"_q, u"tt_from"_q, u"from_sp"_q, u"spm"_q, u"feature"_q,
+	};
+	QUrl u(urlString);
+	if (!u.isValid() || !u.hasQuery()) {
+		return { urlString, 0 };
+	}
+	QUrlQuery q(u);
+	QList<std::pair<QString, QString>> kept;
+	int removed = 0;
+	for (const auto &p : q.queryItems(QUrl::FullyDecoded)) {
+		const auto low = p.first.toLower();
+		if (low.startsWith(u"utm_"_q) || kTrackers.contains(low)) {
+			++removed;
+		} else {
+			kept.append(p);
+		}
+	}
+	if (removed == 0) {
+		return { urlString, 0 };
+	}
+	QUrlQuery nextQ;
+	nextQ.setQueryItems(kept);
+	u.setQuery(nextQ);
+	return { u.toString(), removed };
+}
+
+void PhishingInspectTextAnomalies(const QString &text, int &score, QStringList &reasons) {
+	int bidiCount = 0;
+	int zwCount = 0;
+	for (const QChar ch : text) {
+		const ushort v = ch.unicode();
+		if ((v >= 0x202A && v <= 0x202E) || (v >= 0x2066 && v <= 0x2069)) {
+			++bidiCount;
+		} else if (v == 0x200B || v == 0x200C || v == 0x200D || v == 0x2060 || v == 0xFEFF) {
+			++zwCount;
+		}
+	}
+	auto addUnique = [&](int pts, const QString &r) {
+		if (!reasons.contains(r)) {
+			score = std::min(100, score + pts);
+			reasons.append(r);
+		}
+	};
+	if (bidiCount > 0) {
+		addUnique(85, u"Скрытое Bidi/RLO-переворачивание текста (%1 симв.) — маскировка .exe/.apk под фото/PDF"_q.arg(bidiCount));
+	}
+	if (zwCount >= 3) {
+		addUnique(25, u"В тексте скрыты невидимые zero-width символы (%1 шт.) — возможная водяная метка утечки"_q.arg(zwCount));
+	}
+	const QString low = text.toLower();
+	static const QStringList kDanger = { u".exe"_q, u".apk"_q, u".scr"_q, u".bat"_q, u".cmd"_q, u".vbs"_q, u".lnk"_q, u".msi"_q, u".ps1"_q, u".hta"_q };
+	static const QStringList kDecoy = { u".pdf"_q, u".jpg"_q, u".jpeg"_q, u".png"_q, u".docx"_q, u".xlsx"_q, u".mp4"_q, u".mov"_q, u".txt"_q, u".zip"_q, u".rar"_q };
+	for (const auto &decoy : kDecoy) {
+		for (const auto &danger : kDanger) {
+			if (low.contains(decoy + danger)) {
+				addUnique(90, u"Опасное двойное расширение файла (%1%2) — маскировка исполняемого файла"_q.arg(decoy, danger));
+				return;
+			}
+		}
+	}
+}
+
+QString PhishingExtractTonAddress(const QString &text) {
+	static const QRegularExpression kTonRe(uR"((?:^|[\s,;()\[\]<>\"'])((?:EQ|UQ)[A-Za-z0-9_-]{46})(?:$|[\s,;()\[\]<>\"']))"_q);
+	const auto m = kTonRe.match(text);
+	return m.hasMatch() ? m.captured(1) : QString();
+}
+
 } // namespace
 
 bool MessageHasLinks(HistoryItem *item) {
@@ -7486,6 +7559,7 @@ void ShowPhishingInspectorBox(
 			baseReasons.append(reason);
 		}
 	}
+	PhishingInspectTextAnomalies(messageText + u" "_q + primary.url, baseScore, baseReasons);
 	for (size_t i = 1; i < links.size() && i < 5; ++i) {
 		const auto extra = InspectSingleLinkLocalWin(links[i]);
 		baseScore = std::max(baseScore, extra.score);
@@ -7506,6 +7580,9 @@ void ShowPhishingInspectorBox(
 		QString rdapStatus = u"Проверка…"_q;
 		int rdapPts = 0;
 		QString rdapReason;
+		QString tonAddress;
+		QString tonStatus = u"Не найден"_q;
+		bool tonScam = false;
 		int baseScore = 0;
 		QStringList baseReasons;
 		int score = 0;
@@ -7513,6 +7590,7 @@ void ShowPhishingInspectorBox(
 		int extraCount = 0;
 		bool cfDone = false;
 		bool rdapDone = false;
+		bool tonDone = true;
 	};
 
 	const auto state = std::make_shared<LiveState>();
@@ -7521,6 +7599,16 @@ void ShowPhishingInspectorBox(
 	state->isChecking = !localPrimary.isIpLogger;
 	state->cfStatus = localPrimary.isIpLogger ? u"Пропущено (IP-логгер)"_q : u"Проверка…"_q;
 	state->rdapStatus = localPrimary.isIpLogger ? u"Пропущено (IP-логгер)"_q : u"Проверка…"_q;
+	if (localPrimary.isIpLogger) {
+		state->cfDone = true;
+		state->rdapDone = true;
+	}
+	state->tonAddress = PhishingExtractTonAddress(messageText + u" "_q + primary.url);
+	if (!state->tonAddress.isEmpty()) {
+		state->tonStatus = u"Проверка TON…"_q;
+		state->tonDone = false;
+		state->isChecking = true;
+	}
 	state->baseScore = std::min(100, baseScore);
 	state->baseReasons = baseReasons;
 	state->score = state->baseScore;
@@ -7576,6 +7664,13 @@ void ShowPhishingInspectorBox(
 			lines << u"Cloudflare Security (1.1.1.2): %1"_q.arg(state->cfStatus);
 			lines << u"Возраст домена (RDAP): %1"_q.arg(state->rdapStatus);
 			lines << u"Шифрование: %1"_q.arg(httpsLabel);
+			if (!state->tonAddress.isEmpty()) {
+				lines << u"TON (%1…%2): %3"_q.arg(state->tonAddress.left(6), state->tonAddress.right(4), state->tonStatus);
+			}
+			const auto cleanRes = PhishingStripTrackers(state->finalUrl);
+			if (cleanRes.second > 0) {
+				lines << u"Трекеры (-%1 UTM/ref): можно скопировать чистую ссылку"_q.arg(cleanRes.second);
+			}
 			lines << u""_q;
 			if (state->reasons.isEmpty()) {
 				lines << (state->isChecking
@@ -7599,12 +7694,19 @@ void ShowPhishingInspectorBox(
 		refreshUi();
 
 		auto finishOneProbe = [=] {
-			if (state->cfDone && state->rdapDone) {
+			if (state->cfDone && state->rdapDone && state->tonDone) {
 				state->isChecking = false;
 				int sc = state->score;
 				if (state->cfBlocked) {
 					sc = std::max(sc, 95);
 					const QString r = u"Домен в базе фишинга/малвари Cloudflare Security (1.1.1.2)!"_q;
+					if (!state->reasons.contains(r)) {
+						state->reasons.prepend(r);
+					}
+				}
+				if (state->tonScam) {
+					sc = std::max(sc, 95);
+					const QString r = u"TON-кошелёк помечен как SCAM в реестре TonAPI!"_q;
 					if (!state->reasons.contains(r)) {
 						state->reasons.prepend(r);
 					}
@@ -7619,6 +7721,41 @@ void ShowPhishingInspectorBox(
 			}
 			refreshUi();
 		};
+
+		if (!state->tonAddress.isEmpty()) {
+			QNetworkRequest tonReq(QUrl(
+				u"https://tonapi.io/v2/accounts/%1"_q.arg(
+					QString::fromUtf8(QUrl::toPercentEncoding(state->tonAddress)))));
+			tonReq.setRawHeader("Accept", "application/json");
+			tonReq.setRawHeader("User-Agent", "MediaTok-LinkGuard/1.0");
+			tonReq.setTransferTimeout(5000);
+			auto *tonReply = nam->get(tonReq);
+			QObject::connect(tonReply, &QNetworkReply::finished, box.get(), [=] {
+				const auto data = tonReply->readAll();
+				const auto err = tonReply->error();
+				tonReply->deleteLater();
+				state->tonStatus = u"Не удалось загрузить"_q;
+				if (err == QNetworkReply::NoError && !data.isEmpty()) {
+					const auto obj = QJsonDocument::fromJson(data).object();
+					const auto balVal = obj.value(u"balance"_q);
+					const double nano = balVal.isString()
+						? balVal.toString().toDouble()
+						: balVal.toDouble();
+					const double tonBal = nano / 1000000000.0;
+					const auto status = obj.value(u"status"_q).toString(u"unknown"_q);
+					const bool isScam = obj.value(u"is_scam"_q).toBool(false);
+					const auto tag = obj.value(u"name"_q).toString();
+					state->tonScam = isScam;
+					state->tonStatus = u"%1%2 TON (%3)%4"_q
+						.arg(isScam ? u"СКАМ · "_q : QString())
+						.arg(QString::number(tonBal, 'f', 2))
+						.arg(status)
+						.arg(tag.isEmpty() ? QString() : u" · "_q + tag);
+				}
+				state->tonDone = true;
+				finishOneProbe();
+			});
+		}
 
 		auto startDnsAndRdap = [=] {
 			const QString finalHost = PhishingExtractHost(state->finalUrl);
@@ -7825,12 +7962,21 @@ void ShowPhishingInspectorBox(
 			(*stepHop)(primary.url, 0, false);
 		}
 
-		box->addLeftButton(rpl::single(u"Копировать ссылку"_q), [=] {
-			QGuiApplication::clipboard()->setText(state->finalUrl);
+		box->addLeftButton(rpl::single(u"Чистая ссылка"_q), [=] {
+			const auto cleanRes = PhishingStripTrackers(state->finalUrl);
+			QGuiApplication::clipboard()->setText(cleanRes.first);
 			if (const auto ctrl = weakCtrl.get()) {
-				ctrl->showToast(u"Конечная ссылка скопирована"_q);
+				ctrl->showToast(cleanRes.second > 0
+					? u"Чистая ссылка скопирована (-%1 трекеров)"_q.arg(cleanRes.second)
+					: u"Конечная ссылка скопирована"_q);
 			}
 		});
+		if (!state->tonAddress.isEmpty()) {
+			const auto tonAddr = state->tonAddress;
+			box->addButton(rpl::single(u"Tonviewer"_q), [=] {
+				QDesktopServices::openUrl(QUrl(u"https://tonviewer.com/%1"_q.arg(tonAddr)));
+			});
+		}
 		box->addButton(rpl::single(u"Копировать отчёт"_q), [=] {
 			QGuiApplication::clipboard()->setText(buildReport());
 			if (const auto ctrl = weakCtrl.get()) {
