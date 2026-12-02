@@ -83,6 +83,7 @@
 #include <QtCore/QPointer>
 #include <QtCore/QRegularExpression>
 #include <QtCore/QSaveFile>
+#include <QtCore/QSet>
 #include <QtCore/QStandardPaths>
 #include <QtCore/QSysInfo>
 #include <QtCore/QTimer>
@@ -226,7 +227,9 @@ void ReloadFastCacheFromJson(const QJsonObject &cfg) {
 		const auto t = part.trimmed().toLower();
 		if (!t.isEmpty()) c.keywordFilterTerms << t;
 	}
-	c.lockdownWhitelistRaw = cfg.value(u"lockdownWhitelistRaw"_q).toString().trimmed();
+	c.lockdownWhitelistRaw = cfg.contains(u"lockdownWhitelistRaw"_q)
+		? cfg.value(u"lockdownWhitelistRaw"_q).toString().trimmed()
+		: u"MediaTok"_q;
 	c.lockdownWhitelistTerms.clear();
 	for (const auto &part : c.lockdownWhitelistRaw.split(QRegularExpression(u"[,;\\r\\n]+"_q), Qt::SkipEmptyParts)) {
 		const auto t = part.trimmed().toLower();
@@ -1555,7 +1558,7 @@ void ShowProfileNetWorthBox(
 	const auto weakSession = base::make_weak(&controller->session());
 	const auto targetId = target->id;
 
-	controller->showToast(u"Оцениваю подарки, NFT, @username и номера «%1»..."_q.arg(target->shortName()));
+	controller->showToast(u"Оцениваю подарки и NFT «%1» через рынок Telegram..."_q.arg(target->shortName()));
 	RefreshLiveRatesAsync([=](const LiveRatesSnapshot &rates) {
 		const auto session = weakSession.get();
 		if (!session) return;
@@ -1578,123 +1581,372 @@ void ShowProfileNetWorthBox(
 			ctrl->session().data().processUsers(data.vusers());
 			ctrl->session().data().processChats(data.vchats());
 
-			const double tonUsd = (rates.bybitTonUsd > 0.01) ? rates.bybitTonUsd : rates.tonUsd;
-			const double tonRub = (rates.tonRub > 1.0) ? rates.tonRub : (tonUsd * 98.0);
+			const double tonUsd = (rates.bybitTonUsd > 0.01)
+				? rates.bybitTonUsd
+				: ((rates.tonUsd > 0.01) ? rates.tonUsd : 3.2);
+			const double tonRub = (rates.tonRub > 1.0) ? rates.tonRub : (tonUsd * 96.0);
 
-			double giftsTon = 0.0;
-			int uniqueCount = 0;
-			int regularCount = 0;
-			QStringList highlights;
+			auto convertMinorToTon = [=](int64 minorAmount, const QString &currency) -> double {
+				if (minorAmount <= 0) return 0.0;
+				const auto cur = currency.trimmed().toUpper();
+				if (cur == u"TON"_q) {
+					return double(minorAmount) / 1e9;
+				} else if (cur == u"USD"_q) {
+					return (double(minorAmount) / 100.0) / std::max(0.2, tonUsd);
+				} else if (cur == u"RUB"_q) {
+					return (double(minorAmount) / 100.0) / std::max(10.0, tonRub);
+				} else if (cur == u"EUR"_q) {
+					return ((double(minorAmount) / 100.0) * 1.08) / std::max(0.2, tonUsd);
+				} else if (cur == u"XTR"_q) {
+					return (double(minorAmount) * 0.015) / std::max(0.2, tonUsd);
+				}
+				// Unknown fiat currency: minor units are cents (~USD order)
+				return (double(minorAmount) / 100.0) / std::max(0.2, tonUsd);
+			};
+
+			auto fallbackFloorTon = [](const QString &slugRaw, const QString &backdropName, int number) -> double {
+				const auto slug = slugRaw.toLower();
+				static const std::pair<const char*, double> kFloors[] = {
+					{ "plushpepe", 4500.0 },
+					{ "heartlocket", 850.0 },
+					{ "durovscap", 520.0 },
+					{ "preciouspeach", 310.0 },
+					{ "astralshard", 145.0 },
+					{ "nailbracelet", 130.0 },
+					{ "heroichelmet", 180.0 },
+					{ "mightyarm", 140.0 },
+					{ "lootbag", 105.0 },
+					{ "minioscar", 82.0 },
+					{ "iongem", 78.0 },
+					{ "perfumebottle", 75.0 },
+					{ "swisswatch", 52.0 },
+					{ "signetring", 45.0 },
+					{ "gemsignet", 55.0 },
+					{ "vintagecigar", 38.0 },
+					{ "kissedfrog", 36.0 },
+					{ "genielamp", 35.0 },
+					{ "magicpotion", 58.0 },
+					{ "scaredcat", 48.0 },
+					{ "sharptongue", 32.0 },
+					{ "electricskull", 28.0 },
+					{ "diamondring", 26.0 },
+					{ "eternalrose", 22.0 },
+					{ "nekohelmet", 24.0 },
+					{ "lowrider", 25.0 },
+					{ "artisanbrick", 38.0 },
+					{ "westside", 42.0 },
+					{ "snoopcigar", 18.0 },
+					{ "snoopdogg", 16.0 },
+					{ "madpumpkin", 15.0 },
+					{ "recordplayer", 14.0 },
+					{ "toybear", 22.0 },
+					{ "tophat", 13.0 },
+					{ "trappedheart", 12.0 },
+					{ "voodoodoll", 16.0 },
+					{ "crystalball", 11.0 },
+					{ "flyingbroom", 12.0 },
+					{ "skullflower", 10.0 },
+					{ "evileye", 7.5 },
+					{ "berrybox", 6.5 },
+					{ "spyagaric", 7.0 },
+					{ "snowglobe", 6.0 },
+					{ "snowmittens", 5.5 },
+					{ "tamagadget", 5.5 },
+					{ "santahat", 5.0 },
+					{ "hexpot", 5.0 },
+					{ "lovepotion", 8.5 },
+					{ "lovecandle", 9.0 },
+					{ "lightsword", 6.5 },
+					{ "witchhat", 4.5 },
+					{ "jesterhat", 4.0 },
+					{ "gingercookie", 3.5 },
+					{ "homemadecake", 3.2 },
+					{ "partysparkler", 3.2 },
+					{ "spicedwine", 3.5 },
+					{ "starnotepad", 3.5 },
+					{ "jinglebells", 3.5 },
+					{ "jellybunny", 4.5 },
+					{ "lunarsnake", 2.8 },
+					{ "lolpop", 2.5 },
+					{ "bdaycandle", 2.2 },
+					{ "deskcalendar", 2.2 },
+					{ "sakuraflower", 5.5 },
+					{ "easteregg", 4.5 },
+					{ "bowtie", 4.5 },
+					{ "valentinebox", 7.0 },
+					{ "lushbouquet", 5.0 },
+					{ "holidaydrink", 3.5 },
+					{ "swagbag", 4.5 },
+					{ "whipcupcake", 3.5 },
+					{ "petsnake", 2.8 },
+					{ "restlessjar", 3.2 },
+				};
+				double base = 3.0;
+				for (const auto &[prefix, floorVal] : kFloors) {
+					if (slug.contains(QLatin1String(prefix))) {
+						base = floorVal;
+						break;
+					}
+				}
+				const auto bgLow = backdropName.toLower();
+				if (bgLow.contains(u"black"_q) || bgLow.contains(u"onyx"_q)) {
+					base *= 1.65;
+				} else if (bgLow.contains(u"gold"_q) || bgLow.contains(u"cyber"_q)) {
+					base *= 1.25;
+				}
+				if (number == 1) base *= 3.0;
+				else if (number > 1 && number <= 10) base *= 1.8;
+				else if (number > 10 && number <= 100) base *= 1.25;
+				return base;
+			};
+
+			struct UniqueEvalItem {
+				QString name;
+				QString slug;
+				QString backdrop;
+				int number = 0;
+				double ton = 0.0;
+				QString source;
+				int64 nanoTonResale = 0;
+				int64 starsResale = 0;
+				bool needsApi = false;
+			};
+			struct RegularEvalItem {
+				int64 stars = 0;
+				double ton = 0.0;
+			};
+			struct NetWorthBatchState {
+				std::vector<UniqueEvalItem> uniques;
+				std::vector<RegularEvalItem> regulars;
+				int totalSavedCount = 0;
+				int remaining = 0;
+				bool finished = false;
+			};
+
+			const auto state = std::make_shared<NetWorthBatchState>();
+			state->totalSavedCount = data.vcount().v;
 
 			for (const auto &rawGift : data.vgifts().v) {
 				const auto parsed = Api::FromTL(peerNow, rawGift);
 				if (!parsed) continue;
 				if (const auto &u = parsed->info.unique) {
-					++uniqueCount;
-					double nftTon = 3.5;
-					if (u->nanoTonForResale > 0) {
-						nftTon = double(u->nanoTonForResale) / 1e9;
-					} else if (u->value && u->value->minimumPrice > 0 && u->value->currency == u"TON"_q) {
-						nftTon = double(u->value->minimumPrice) / 1e9;
-					} else {
-						const auto slugLow = u->slug.toLower();
-						if (slugLow.contains(u"plushpepe"_q)) nftTon = 420.0;
-						else if (slugLow.contains(u"durovscap"_q)) nftTon = 165.0;
-						else if (slugLow.contains(u"heartlocket"_q)) nftTon = 85.0;
-						else if (slugLow.contains(u"preciouspeach"_q)) nftTon = 42.0;
-
-						const auto bgLow = u->backdrop.name.toLower();
-						if (bgLow.contains(u"black"_q) || bgLow.contains(u"onyx"_q)) {
-							nftTon *= 2.4;
-						} else if (bgLow.contains(u"gold"_q) || bgLow.contains(u"cyber"_q)) {
-							nftTon *= 1.45;
+					UniqueEvalItem item;
+					item.name = Data::UniqueGiftName(*u);
+					item.slug = u->slug;
+					item.backdrop = u->backdrop.name.isEmpty() ? u"Collectible"_q : u->backdrop.name;
+					item.number = u->number;
+					item.nanoTonResale = u->nanoTonForResale;
+					item.starsResale = u->starsForResale;
+					if (u->value) {
+						double v = convertMinorToTon(u->value->minimumPrice, u->value->currency);
+						if (v > 0.0) {
+							item.ton = v;
+							item.source = u"Floor"_q;
+						} else if ((v = convertMinorToTon(u->value->valuePrice, u->value->currency)) > 0.0) {
+							item.ton = v;
+							item.source = u"Оценка ТГ"_q;
+						} else if ((v = convertMinorToTon(u->value->averagePrice, u->value->currency)) > 0.0) {
+							item.ton = v;
+							item.source = u"Avg"_q;
 						}
-						if (u->number == 1) nftTon *= 4.0;
-						else if (u->number > 1 && u->number <= 10) nftTon *= 2.2;
-						else if (u->number > 10 && u->number <= 100) nftTon *= 1.4;
 					}
-					giftsTon += nftTon;
-					if (highlights.size() < 8) {
-						highlights << u"• NFT %1 (%2) ≈ %3 TON"_q
-							.arg(Data::UniqueGiftName(*u),
-								u->backdrop.name.isEmpty() ? u"Collectible"_q : u->backdrop.name,
-								QString::number(nftTon, 'f', 1));
+					if (item.ton <= 0.0 && !item.slug.isEmpty() && state->uniques.size() < 60) {
+						item.needsApi = true;
 					}
+					state->uniques.push_back(std::move(item));
 				} else {
-					++regularCount;
-					const auto starsVal = parsed->info.stars;
-					double starTon = (double(starsVal) * 0.015) / std::max(0.5, tonUsd);
+					RegularEvalItem reg;
+					reg.stars = parsed->info.stars;
+					double starTon = (double(reg.stars) * 0.015) / std::max(0.2, tonUsd);
 					if (parsed->info.limitedCount > 0 && parsed->info.limitedCount <= 10000) {
-						starTon *= 2.5;
+						starTon *= 1.8;
 					}
-					giftsTon += starTon;
-					if (highlights.size() < 12) {
-						highlights << u"• Обычный подарок (%1 ⭐️) ≈ %2 TON"_q
-							.arg(starsVal)
-							.arg(QString::number(starTon, 'f', 2));
-					}
+					reg.ton = starTon;
+					state->regulars.push_back(reg);
 				}
 			}
 
-			double phoneTon = 0.0;
-			double usernameTon = 0.0;
-			if (const auto u = peerNow->asUser()) {
-				const auto phoneDigits = u->phone().trimmed();
-				if (phoneDigits.startsWith(u"888"_q)) {
-					phoneTon = (phoneDigits.size() <= 7) ? 950.0 : 310.0;
-					highlights << u"• Анонимный номер +%1 ≈ %2 TON"_q
-						.arg(phoneDigits, QString::number(phoneTon, 'f', 0));
-				}
-			}
-			const auto uname = peerNow->username().trimmed();
-			if (!uname.isEmpty()) {
-				if (uname.size() <= 4) {
-					usernameTon = 520.0;
-					highlights << u"• Короткий коллекционный @%1 (4 симв.) ≈ %2 TON"_q
-						.arg(uname, QString::number(usernameTon, 'f', 0));
-				} else if (uname.size() == 5) {
-					usernameTon = 45.0;
-					highlights << u"• Короткий @%1 (5 симв.) ≈ %2 TON"_q
-						.arg(uname, QString::number(usernameTon, 'f', 0));
-				}
-			}
+			auto renderResult = [=]() {
+				if (state->finished) return;
+				state->finished = true;
+				const auto c = weakCtrl.get();
+				if (!c) return;
+				const auto p = c->session().data().peerLoaded(targetId);
+				if (!p) return;
 
-			const double totalTon = giftsTon + phoneTon + usernameTon;
-			const double totalUsd = totalTon * tonUsd;
-			const double totalRub = totalTon * tonRub;
+				double uniqueTon = 0.0;
+				double regularTon = 0.0;
+				int apiPriced = 0;
 
-			QString summary = u"Оценка стоимости профиля «%1» (.networth)\n\n"_q.arg(peerNow->name());
-			summary += u"Итоговая оценка: %1 TON  |  $%2  |  %3 ₽\n\n"_q
-				.arg(QString::number(totalTon, 'f', 2))
-				.arg(QString::number(totalUsd, 'f', 2))
-				.arg(QString::number(totalRub, 'f', 0));
-			summary += u"Открытых подарков: %1 (Unique NFT: %2, обычных/лимитированных: %3) — %4 TON\n"_q
-				.arg(data.vcount().v).arg(uniqueCount).arg(regularCount).arg(QString::number(giftsTon, 'f', 2));
-			if (phoneTon > 0.0) {
-				summary += u"Номер +888: ~%1 TON\n"_q.arg(QString::number(phoneTon, 'f', 0));
-			}
-			if (usernameTon > 0.0) {
-				summary += u"Юзернейм @%1: ~%2 TON\n"_q.arg(uname, QString::number(usernameTon, 'f', 0));
-			}
-			if (!highlights.isEmpty()) {
-				summary += u"\nКлючевые активы:\n"_q + highlights.join('\n');
-			}
-
-			ctrl->show(Box([=](not_null<Ui::GenericBox*> box) {
-				box->setTitle(rpl::single(u"Net Worth профиля (.networth)"_q));
-				box->setWidth(st::boxWideWidth);
-				box->addRow(object_ptr<Ui::FlatLabel>(box, rpl::single(summary), st::boxLabel));
-				box->addButton(rpl::single(u"Скопировать оценку"_q), [=] {
-					if (auto *cb = QGuiApplication::clipboard()) {
-						cb->setText(summary);
+				for (auto &it : state->uniques) {
+					if (it.ton <= 0.0) {
+						if (it.nanoTonResale > 0) {
+							it.ton = double(it.nanoTonResale) / 1e9;
+							it.source = u"Resale"_q;
+						} else if (it.starsResale > 0) {
+							it.ton = (double(it.starsResale) * 0.015) / std::max(0.2, tonUsd);
+							it.source = u"Resale ★"_q;
+						} else {
+							it.ton = fallbackFloorTon(it.slug, it.backdrop, it.number);
+							it.source = u"Est."_q;
+						}
+					} else {
+						++apiPriced;
 					}
-					if (const auto c = weakCtrl.get()) {
-						c->showToast(u"Оценка скопирована в буфер обмена"_q);
-					}
-					box->closeBox();
+					uniqueTon += it.ton;
+				}
+				for (const auto &reg : state->regulars) {
+					regularTon += reg.ton;
+				}
+
+				std::sort(state->uniques.begin(), state->uniques.end(), [](const UniqueEvalItem &a, const UniqueEvalItem &b) {
+					return a.ton > b.ton;
 				});
-				box->addLeftButton(rpl::single(u"Закрыть"_q), [=] { box->closeBox(); });
-			}));
+
+				QStringList highlights;
+				const int maxUniqueShown = std::min<int>(int(state->uniques.size()), 15);
+				for (int i = 0; i < maxUniqueShown; ++i) {
+					const auto &it = state->uniques[i];
+					const double usdVal = it.ton * tonUsd;
+					highlights << u"• %1 (%2) — %3 TON ($%4) [%5]"_q
+						.arg(it.name, it.backdrop,
+							QString::number(it.ton, 'f', it.ton >= 100.0 ? 1 : 2),
+							QString::number(usdVal, 'f', usdVal >= 100.0 ? 0 : 1),
+							it.source);
+				}
+				if (int(state->uniques.size()) > maxUniqueShown) {
+					highlights << u"… и ещё %1 Unique NFT"_q.arg(int(state->uniques.size()) - maxUniqueShown);
+				}
+				if (!state->regulars.empty()) {
+					highlights << u"• Обычные подарки (%1 шт.) ≈ %2 TON"_q
+						.arg(int(state->regulars.size()))
+						.arg(QString::number(regularTon, 'f', 2));
+				}
+
+				double phoneTon = 0.0;
+				double usernameTon = 0.0;
+				if (const auto u = p->asUser()) {
+					const auto phoneDigits = u->phone().trimmed();
+					if (phoneDigits.startsWith(u"888"_q)) {
+						phoneTon = (phoneDigits.size() <= 7) ? 950.0 : 310.0;
+						highlights << u"• Анонимный номер +%1 ≈ %2 TON [Est.]"_q
+							.arg(phoneDigits, QString::number(phoneTon, 'f', 0));
+					}
+				}
+				const auto uname = p->username().trimmed();
+				if (!uname.isEmpty()) {
+					if (uname.size() <= 4) {
+						usernameTon = 520.0;
+						highlights << u"• Короткий коллекционный @%1 (4 симв.) ≈ %2 TON [Est.]"_q
+							.arg(uname, QString::number(usernameTon, 'f', 0));
+					} else if (uname.size() == 5) {
+						usernameTon = 45.0;
+						highlights << u"• Короткий @%1 (5 симв.) ≈ %2 TON [Est.]"_q
+							.arg(uname, QString::number(usernameTon, 'f', 0));
+					}
+				}
+
+				const double giftsTon = uniqueTon + regularTon;
+				const double totalTon = giftsTon + phoneTon + usernameTon;
+				const double totalUsd = totalTon * tonUsd;
+				const double totalRub = totalTon * tonRub;
+
+				QString summary = u"Оценка портфеля «%1» (.networth)\n\n"_q.arg(p->name());
+				summary += u"Итого: %1 TON  |  $%2  |  %3 ₽\n"_q
+					.arg(QString::number(totalTon, 'f', 2))
+					.arg(QString::number(totalUsd, 'f', 2))
+					.arg(QString::number(totalRub, 'f', 0));
+				summary += u"Курс: 1 TON = $%1 (~%2 ₽)\n\n"_q
+					.arg(QString::number(tonUsd, 'f', 2))
+					.arg(QString::number(tonRub, 'f', 0));
+				summary += u"Подарков на профиле: %1 (Unique NFT: %2, по данным рынка Telegram: %3; обычных: %4) — %5 TON\n"_q
+					.arg(state->totalSavedCount)
+					.arg(int(state->uniques.size()))
+					.arg(apiPriced)
+					.arg(int(state->regulars.size()))
+					.arg(QString::number(giftsTon, 'f', 2));
+				if (phoneTon > 0.0) {
+					summary += u"Номер +888: ~%1 TON\n"_q.arg(QString::number(phoneTon, 'f', 0));
+				}
+				if (usernameTon > 0.0) {
+					summary += u"Юзернейм @%1: ~%2 TON\n"_q.arg(uname, QString::number(usernameTon, 'f', 0));
+				}
+				if (!highlights.isEmpty()) {
+					summary += u"\nАктивы (по убыванию цены):\n"_q + highlights.join('\n');
+				}
+
+				c->show(Box([=](not_null<Ui::GenericBox*> box) {
+					box->setTitle(rpl::single(u"Net Worth профиля (.networth)"_q));
+					box->setWidth(st::boxWideWidth);
+					box->addRow(object_ptr<Ui::FlatLabel>(box, rpl::single(summary), st::boxLabel));
+					box->addButton(rpl::single(u"Скопировать оценку"_q), [=] {
+						if (auto *cb = QGuiApplication::clipboard()) {
+							cb->setText(summary);
+						}
+						if (const auto ctrlNow = weakCtrl.get()) {
+							ctrlNow->showToast(u"Оценка скопирована в буфер обмена"_q);
+						}
+						box->closeBox();
+					});
+					box->addLeftButton(rpl::single(u"Закрыть"_q), [=] { box->closeBox(); });
+				}));
+			};
+
+			for (size_t idx = 0; idx < state->uniques.size(); ++idx) {
+				if (state->uniques[idx].needsApi) {
+					++state->remaining;
+				}
+			}
+
+			if (state->remaining == 0) {
+				renderResult();
+				return;
+			}
+
+			// Safety timeout in case Telegram throttles a value request
+			base::call_delayed(crl::time(6500), &ctrl->session(), [=] {
+				if (!state->finished) {
+					renderResult();
+				}
+			});
+
+			for (size_t idx = 0; idx < state->uniques.size(); ++idx) {
+				if (!state->uniques[idx].needsApi) continue;
+				const auto slug = state->uniques[idx].slug;
+				ctrl->session().api().request(MTPpayments_GetUniqueStarGiftValueInfo(
+					MTP_string(slug)
+				)).done([=](const MTPpayments_UniqueStarGiftValueInfo &valRes) {
+					const auto &vd = valRes.data();
+					const auto cur = qs(vd.vcurrency());
+					const auto floorAmt = vd.vfloor_price().value_or_empty();
+					const auto valAmt = vd.vvalue().v;
+					const auto avgAmt = vd.vaverage_price().value_or_empty();
+					const auto lastAmt = vd.vlast_sale_price().value_or_empty();
+
+					auto &item = state->uniques[idx];
+					double ton = 0.0;
+					if ((ton = convertMinorToTon(floorAmt, cur)) > 0.0) {
+						item.ton = ton;
+						item.source = u"Floor"_q;
+					} else if ((ton = convertMinorToTon(valAmt, cur)) > 0.0) {
+						item.ton = ton;
+						item.source = u"Оценка ТГ"_q;
+					} else if ((ton = convertMinorToTon(avgAmt, cur)) > 0.0) {
+						item.ton = ton;
+						item.source = u"Avg"_q;
+					} else if ((ton = convertMinorToTon(lastAmt, cur)) > 0.0) {
+						item.ton = ton;
+						item.source = u"Last"_q;
+					}
+					if (--state->remaining <= 0) {
+						renderResult();
+					}
+				}).fail([=](const MTP::Error &) {
+					if (--state->remaining <= 0) {
+						renderResult();
+					}
+				}).send();
+			}
 		}).fail([=](const MTP::Error &err) {
 			if (const auto ctrl = weakCtrl.get()) {
 				ctrl->showToast(u"Не удалось загрузить подарки профиля: %1"_q.arg(err.type()));
@@ -2750,6 +3002,25 @@ void SweepFreshForeignSessions(
 		const auto s = weakSession.get();
 		if (!s) return;
 		const auto now = base::unixtime::now();
+		// Telegram forbids resetting other sessions while current session is < 24h old
+		for (const auto &auth : res.data().vauthorizations().v) {
+			const auto &d = auth.data();
+			if (d.is_current()) {
+				const auto created = d.vdate_created().v;
+				if (created > 0 && (now - created) < 86400) {
+					const auto remSec = std::max<int64>(60, 86400 - (now - created));
+					const auto remH = remSec / 3600;
+					const auto remM = (remSec % 3600) / 60;
+					if (const auto c = weakCtrl.get()) {
+						c->showToast(u"Ограничение Telegram (24ч): текущей сессии меньше суток (осталось %1ч %2м) — сброс сторонних сессий пока недоступен"_q
+							.arg(remH)
+							.arg(remM));
+					}
+					return;
+				}
+				break;
+			}
+		}
 		int terminated = 0;
 		int skippedTrusted = 0;
 		for (const auto &auth : res.data().vauthorizations().v) {
@@ -3342,7 +3613,7 @@ void ShowSessionLockdownBox(not_null<Window::SessionController*> controller) {
 
 		const auto autoCheck = box->addRow(object_ptr<Ui::Checkbox>(
 			box,
-			u"Авто-сброс свежих чужих сессий при приходе кода от 777000"_q,
+			u"Показывать тревогу при приходе кода входа от 777000 (без авто-сброса)"_q,
 			FastCache().autoLockdown777000,
 			st::defaultBoxCheckbox));
 		const auto inviteWarnCheck = box->addRow(object_ptr<Ui::Checkbox>(
@@ -3357,15 +3628,64 @@ void ShowSessionLockdownBox(not_null<Window::SessionController*> controller) {
 			rpl::single(u"Белый список устройств / клиентов / IP (через запятую, напр. iPhone, MediaTok, 192.168)"_q),
 			FastCache().lockdownWhitelistRaw));
 
+		const QPointer<Ui::InputField> weakWhitelistField = whitelistField;
 		box->verticalLayout()->add(object_ptr<Ui::SettingsButton>(
 			box,
-			rpl::single(u"Пауза Lockdown на 10 минут (войти с другого клиента)"_q),
+			rpl::single(u"Доверять всем текущим сессиям (добавить в белый список)"_q),
+			st::infoProfileButton))->setClickedCallback([=] {
+			const auto s = weakSession.get();
+			if (!s) return;
+			s->api().request(MTPaccount_GetAuthorizations(
+			)).done([=](const MTPaccount_Authorizations &res) {
+				auto existing = (weakWhitelistField
+					? weakWhitelistField->getLastText().trimmed()
+					: FastCache().lockdownWhitelistRaw);
+				QStringList parts;
+				QSet<QString> seen;
+				for (const auto &p : existing.split(QRegularExpression(u"[,;\\r\\n]+"_q), Qt::SkipEmptyParts)) {
+					const auto t = p.trimmed();
+					if (!t.isEmpty() && !seen.contains(t.toLower())) {
+						seen.insert(t.toLower());
+						parts << t;
+					}
+				}
+				int added = 0;
+				for (const auto &auth : res.data().vauthorizations().v) {
+					const auto &d = auth.data();
+					if (d.is_current()) continue;
+					const auto model = qs(d.vdevice_model()).trimmed();
+					const auto app = qs(d.vapp_name()).trimmed();
+					const auto token = !model.isEmpty() ? model : app;
+					if (!token.isEmpty() && !seen.contains(token.toLower())) {
+						seen.insert(token.toLower());
+						parts << token;
+						++added;
+					}
+				}
+				const auto joined = parts.join(u", "_q);
+				if (weakWhitelistField) {
+					weakWhitelistField->setText(joined);
+				}
+				auto cfg = LoadWave26Config();
+				cfg.insert(u"lockdownWhitelistRaw"_q, joined);
+				SaveWave26Config(cfg);
+				if (const auto c = weakCtrl.get()) {
+					c->showToast(added > 0
+						? u"В белый список добавлено текущих сессий: %1"_q.arg(added)
+						: u"Все текущие сессии уже в белом списке"_q);
+				}
+			}).send();
+		});
+
+		box->verticalLayout()->add(object_ptr<Ui::SettingsButton>(
+			box,
+			rpl::single(u"Пауза Lockdown на 15 минут (войти с другого клиента)"_q),
 			st::infoProfileButton))->setClickedCallback([=] {
 			auto cfg = LoadWave26Config();
-			cfg.insert(u"lockdownPausedUntilUnix"_q, double(QDateTime::currentSecsSinceEpoch() + 600));
+			cfg.insert(u"lockdownPausedUntilUnix"_q, double(QDateTime::currentSecsSinceEpoch() + 900));
 			SaveWave26Config(cfg);
 			if (const auto c = weakCtrl.get()) {
-				c->showToast(u"Lockdown на паузе 10 мин — можно спокойно войти с другого устройства"_q);
+				c->showToast(u"Lockdown на паузе 15 мин — можно спокойно войти с другого устройства"_q);
 			}
 		});
 
@@ -5105,31 +5425,39 @@ void OnWave26_27IncomingMessage(not_null<HistoryItem*> item) {
 			QRegularExpression::CaseInsensitiveOption);
 		if (kLoginCodeRe.match(text).hasMatch()) {
 			EnsureFastCache();
+			const auto nowUnix = QDateTime::currentSecsSinceEpoch();
+			if (FastCache().lockdownPausedUntilUnix > nowUnix) {
+				return;
+			}
 			auto &session = peer->session();
 			if (const auto win = Core::App().activePrimaryWindow()) {
 				if (const auto ctrl = win->sessionController()) {
 					const auto weakCtrl = base::make_weak(ctrl);
 					const auto weakSess = base::make_weak(&session);
-					if (FastCache().autoLockdown777000) {
-						SweepFreshForeignSessions(&session, 900, weakCtrl);
-						base::call_delayed(crl::time(5000), &session, [=] {
-							if (const auto s = weakSess.get()) {
-								SweepFreshForeignSessions(s, 900, weakCtrl);
-							}
-						});
-					}
+					// Never auto-kick sessions silently before explicit user confirmation!
 					ctrl->show(Ui::MakeConfirmBox({
 						.text = u"ТРЕВОГА БЕЗОПАСНОСТИ (#1749)\n\n"
-							"От Telegram (777000) только что поступил код входа в аккаунт!\n"
-							"Если это НЕ вы входите с нового устройства, немедленно нажмите «Session Lockdown» для сброса свежих чужих сессий."_q,
+							"От Telegram (777000) только что поступил код входа в аккаунт.\n"
+							"Никакие сессии не сброшены автоматически.\n\n"
+							"Если это ВЫ входите с другого клиента — нажмите «Это я (пауза 15м)».\n"
+							"Если это НЕ вы — нажмите «Session Lockdown» (сброс доступен, если текущей сессии >24ч)."_q,
 						.confirmed = [=](Fn<void()> &&close) {
 							close();
 							if (const auto s = weakSess.get()) {
 								SweepFreshForeignSessions(s, 3600, weakCtrl);
 							}
 						},
+						.cancelled = [=](Fn<void()> &&close) {
+							auto cfg = LoadWave26Config();
+							cfg.insert(u"lockdownPausedUntilUnix"_q, double(QDateTime::currentSecsSinceEpoch() + 900));
+							SaveWave26Config(cfg);
+							if (const auto c = weakCtrl.get()) {
+								c->showToast(u"Lockdown на паузе 15 мин — вход с другого устройства разрешён"_q);
+							}
+							close();
+						},
 						.confirmText = u"Session Lockdown"_q,
-						.cancelText = u"Это я"_q,
+						.cancelText = u"Это я (пауза 15м)"_q,
 						.confirmStyle = &st::attentionBoxButton,
 						.title = u"Перехват кода входа 777000"_q,
 					}));

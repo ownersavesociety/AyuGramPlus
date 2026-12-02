@@ -116,6 +116,8 @@ void SearchUserMessagesInChat(
 [[nodiscard]] int64 VisualDialogId(not_null<const PeerData*> peer);
 [[nodiscard]] const QString *VisualNamePtr(not_null<const PeerData*> peer);
 [[nodiscard]] int VisualBadgeMode(not_null<const PeerData*> peer);
+[[nodiscard]] DocumentId VisualEmojiStatusId(not_null<const PeerData*> peer);
+void SetVisualEmojiStatusId(int64 dialogId, DocumentId docId);
 [[nodiscard]] std::vector<QString> ResolveVisualUsernames(
 	not_null<const PeerData*> peer,
 	const QString &legacySelfRaw);

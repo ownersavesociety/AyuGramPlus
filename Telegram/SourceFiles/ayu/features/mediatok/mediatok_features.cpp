@@ -22,6 +22,7 @@
 #include "data/data_chat.h"
 #include "data/data_document.h"
 #include "data/data_document_media.h"
+#include "data/data_emoji_statuses.h"
 #include "data/data_file_origin.h"
 #include "data/data_folder.h"
 #include "data/data_histories.h"
@@ -90,6 +91,7 @@
 #include <QtCore/QUrlQuery>
 #include <QtGui/QClipboard>
 #include <QtGui/QDesktopServices>
+#include <QtGui/QFont>
 #include <QtGui/QGuiApplication>
 #include <QtGui/QImageReader>
 #include <QtGui/QPainter>
@@ -4245,6 +4247,81 @@ void ShowVisualProfileBox(
 		}
 
 		Ui::AddSkip(container);
+		Ui::AddSubsectionTitle(container, rpl::single(u"Визуальный анимированный эмодзи-статус (реальный Custom Emoji)"_q));
+		const auto currentVisEmojiId = VisualEmojiStatusId(peer);
+		const auto emojiStatusField = box->addRow(object_ptr<Ui::InputField>(
+			container,
+			st::defaultInputField,
+			rpl::single(u"Вставьте кастом-эмодзи или DocumentId (пусто = как в Telegram)"_q),
+			currentVisEmojiId != 0 ? QString::number(uint64(currentVisEmojiId)) : QString()));
+		const QPointer<Ui::InputField> weakEmojiField = emojiStatusField;
+		const auto weakCtrlEmoji = base::make_weak(controller);
+		container->add(object_ptr<Ui::SettingsButton>(
+			container,
+			rpl::single(u"Выбрать из анимированных эмодзи-статусов Telegram..."_q),
+			st::infoProfileButton))->setClickedCallback([=] {
+			const auto c = weakCtrlEmoji.get();
+			if (!c) return;
+			auto &statuses = c->session().data().emojiStatuses();
+			statuses.refreshDefault();
+			statuses.refreshRecent();
+			statuses.refreshColored();
+
+			std::vector<DocumentId> ids;
+			QSet<uint64> seen;
+			auto appendFrom = [&](Data::EmojiStatuses::Type t) {
+				for (const auto &st : statuses.list(t)) {
+					const auto did = st.documentId
+						? st.documentId
+						: (st.collectible ? st.collectible->documentId : DocumentId(0));
+					if (did != 0 && !seen.contains(uint64(did))) {
+						seen.insert(uint64(did));
+						ids.push_back(did);
+					}
+				}
+			};
+			appendFrom(Data::EmojiStatuses::Type::Recent);
+			appendFrom(Data::EmojiStatuses::Type::Default);
+			appendFrom(Data::EmojiStatuses::Type::Colored);
+			appendFrom(Data::EmojiStatuses::Type::Collectibles);
+
+			if (ids.empty()) {
+				c->showToast(u"Загружаю список эмодзи-статусов Telegram — нажмите ещё раз через секунду"_q);
+				return;
+			}
+			c->show(Box([=](not_null<Ui::GenericBox*> ebox) {
+				ebox->setTitle(rpl::single(u"Анимированные эмодзи-статусы (%1)"_q.arg(int(ids.size()))));
+				ebox->setWidth(st::boxWideWidth);
+				ebox->addRow(object_ptr<Ui::FlatLabel>(
+					ebox,
+					rpl::single(u"Выберите любой настоящий анимированный кастом-эмодзи Telegram для отображения рядом с именем (работает без Premium)."_q),
+					st::boxLabel));
+				int added = 0;
+				for (const auto docId : ids) {
+					if (added >= 80) break;
+					const auto doc = c->session().data().document(docId);
+					const auto alt = (doc && doc->sticker() && !doc->sticker()->alt.isEmpty())
+						? doc->sticker()->alt
+						: u"✨"_q;
+					ebox->verticalLayout()->add(object_ptr<Ui::SettingsButton>(
+						ebox,
+						rpl::single(u"%1  Анимированный статус #%2  (%3)"_q.arg(alt).arg(added + 1).arg(uint64(docId))),
+						st::infoProfileButton))->setClickedCallback([=] {
+						if (weakEmojiField) {
+							weakEmojiField->setText(QString::number(uint64(docId)));
+						}
+						ebox->closeBox();
+						if (const auto cNow = weakCtrlEmoji.get()) {
+							cNow->showToast(u"Выбран анимированный эмодзи-статус %1 — нажмите «Сохранить»"_q.arg(alt));
+						}
+					});
+					++added;
+				}
+				ebox->addButton(tr::lng_cancel(), [=] { ebox->closeBox(); });
+			}));
+		});
+
+		Ui::AddSkip(container);
 		Ui::AddSubsectionTitle(container, rpl::single(u"Локальная и глобальная 4K аватарка / видео (до 3840×3840)"_q));
 
 		const auto avatarState = std::make_shared<QString>(existing.avatarPath);
@@ -4351,6 +4428,7 @@ void ShowVisualProfileBox(
 				QFile::remove(*avatarState);
 			}
 			QFile::remove(VisualAvatarVideoFilePath(dialogId));
+			SetVisualEmojiStatusId(dialogId, 0);
 			AyuSettings::getInstance().clearVisualProfile(dialogId);
 			NotifyVisualPeerUpdated(peer);
 			controller->showToast(u"Визуал сброшен к оригиналу Telegram"_q);
@@ -4366,6 +4444,26 @@ void ShowVisualProfileBox(
 			updated.bio = bioField->getLastText().trimmed();
 			updated.badgeMode = badgeGroup->current();
 			updated.avatarPath = avatarState->trimmed();
+
+			DocumentId parsedEmojiId = 0;
+			const auto emojiTags = emojiStatusField->getTextWithTags();
+			for (const auto &tag : emojiTags.tags) {
+				if (Ui::InputField::IsCustomEmojiLink(tag.id)) {
+					const auto data = Ui::InputField::CustomEmojiEntityData(tag.id);
+					if (const auto id = Data::ParseCustomEmojiData(data); id != 0) {
+						parsedEmojiId = id;
+						break;
+					}
+				}
+			}
+			if (parsedEmojiId == 0) {
+				bool okNum = false;
+				const auto rawNum = emojiStatusField->getLastText().trimmed().toULongLong(&okNum);
+				if (okNum && rawNum != 0) {
+					parsedEmojiId = DocumentId(rawNum);
+				}
+			}
+			SetVisualEmojiStatusId(dialogId, parsedEmojiId);
 
 			AyuSettings::getInstance().setVisualProfile(dialogId, updated);
 			if (peer->isSelf()) {
@@ -5210,9 +5308,11 @@ void RepaintAllTopLevelWidgets() {
 
 struct CheckmarkCacheState {
 	bool loaded = false;
-	int mode = 0; // 0 = default, 1 = minimal dot, 2 = custom_png
+	int mode = 0; // 0 = default, 1 = minimal dot, 2 = custom_png, 3 = emoji
 	QImage deliveredImg;
 	QImage readImg;
+	QString deliveredEmoji = u"✓"_q;
+	QString readEmoji = u"🔥"_q;
 };
 
 CheckmarkCacheState &CheckmarksCache() {
@@ -5229,9 +5329,15 @@ void ReloadCheckmarksCache() {
 		s.mode = 1;
 	} else if (modeStr == u"custom_png"_q) {
 		s.mode = 2;
+	} else if (modeStr == u"emoji"_q) {
+		s.mode = 3;
 	} else {
 		s.mode = 0;
 	}
+	const auto dEmoji = obj.value(u"delivered_emoji"_q).toString().trimmed();
+	const auto rEmoji = obj.value(u"read_emoji"_q).toString().trimmed();
+	s.deliveredEmoji = dEmoji.isEmpty() ? u"✓"_q : dEmoji;
+	s.readEmoji = rEmoji.isEmpty() ? u"🔥"_q : rEmoji;
 	auto loadImg = [](const QString &path) -> QImage {
 		if (!QFileInfo::exists(path)) {
 			return {};
@@ -5251,16 +5357,34 @@ void EnsureCheckmarksLoaded() {
 	}
 }
 
-void SaveCheckmarksMode(int mode) {
+void SaveCheckmarksConfig(int mode, const QString &deliveredEmoji, const QString &readEmoji) {
 	EnsureCheckmarksLoaded();
-	const int clamped = std::clamp(mode, 0, 2);
-	CheckmarksCache().mode = clamped;
+	const int clamped = std::clamp(mode, 0, 3);
+	auto &s = CheckmarksCache();
+	s.mode = clamped;
+	if (!deliveredEmoji.trimmed().isEmpty()) {
+		s.deliveredEmoji = deliveredEmoji.trimmed().left(8);
+	}
+	if (!readEmoji.trimmed().isEmpty()) {
+		s.readEmoji = readEmoji.trimmed().left(8);
+	}
 	QJsonObject obj;
 	obj.insert(
 		u"mode"_q,
-		clamped == 1 ? u"minimal"_q : clamped == 2 ? u"custom_png"_q : u"default"_q);
+		clamped == 1 ? u"minimal"_q
+		: clamped == 2 ? u"custom_png"_q
+		: clamped == 3 ? u"emoji"_q
+		: u"default"_q);
+	obj.insert(u"delivered_emoji"_q, s.deliveredEmoji);
+	obj.insert(u"read_emoji"_q, s.readEmoji);
 	WriteJsonAtomic(CheckmarksConfigPath(), obj);
 	RepaintAllTopLevelWidgets();
+}
+
+void SaveCheckmarksMode(int mode) {
+	EnsureCheckmarksLoaded();
+	const auto &s = CheckmarksCache();
+	SaveCheckmarksConfig(mode, s.deliveredEmoji, s.readEmoji);
 }
 
 void DrawClassicCheckmarkPreview(
@@ -5559,7 +5683,68 @@ QString FormatPeerDisplayName(int64 dialogId) {
 	return u"ID %1"_q.arg(dialogId);
 }
 
+[[nodiscard]] QString VisualEmojiStatusConfigPath() {
+	return cWorkingDir() + u"tdata/MediaTok_Avatars/visual_emoji_status.json"_q;
+}
+
+struct VisualEmojiStatusCacheState {
+	bool loaded = false;
+	std::unordered_map<int64, DocumentId> peerEmoji;
+};
+
+VisualEmojiStatusCacheState &VisualEmojiStatusCache() {
+	static VisualEmojiStatusCacheState state;
+	return state;
+}
+
+void EnsureVisualEmojiStatusLoaded() {
+	auto &s = VisualEmojiStatusCache();
+	if (s.loaded) {
+		return;
+	}
+	s.loaded = true;
+	s.peerEmoji.clear();
+	const auto obj = ReadJsonObject(VisualEmojiStatusConfigPath());
+	const auto mapObj = obj.value(u"peers"_q).toObject();
+	for (auto it = mapObj.begin(); it != mapObj.end(); ++it) {
+		bool okId = false;
+		bool okDoc = false;
+		const int64 did = it.key().toLongLong(&okId);
+		const uint64 doc = it.value().toString().toULongLong(&okDoc);
+		if (okId && okDoc && did != 0 && doc != 0) {
+			s.peerEmoji[did] = DocumentId(doc);
+		}
+	}
+}
+
 } // namespace
+
+DocumentId VisualEmojiStatusId(not_null<const PeerData*> peer) {
+	EnsureVisualEmojiStatusLoaded();
+	const auto &m = VisualEmojiStatusCache().peerEmoji;
+	const auto it = m.find(VisualDialogId(peer));
+	return (it != m.end()) ? it->second : DocumentId(0);
+}
+
+void SetVisualEmojiStatusId(int64 dialogId, DocumentId docId) {
+	EnsureVisualEmojiStatusLoaded();
+	auto &m = VisualEmojiStatusCache().peerEmoji;
+	if (docId == 0) {
+		m.erase(dialogId);
+	} else {
+		m[dialogId] = docId;
+	}
+	QJsonObject peersObj;
+	for (const auto &[id, d] : m) {
+		if (d != 0) {
+			peersObj.insert(QString::number(id), QString::number(uint64(d)));
+		}
+	}
+	QJsonObject root;
+	root.insert(u"peers"_q, peersObj);
+	WriteJsonAtomic(VisualEmojiStatusConfigPath(), root);
+	RepaintAllTopLevelWidgets();
+}
 
 int CheckmarkStyleMode() {
 	EnsureCheckmarksLoaded();
@@ -5567,12 +5752,16 @@ int CheckmarkStyleMode() {
 }
 
 QString CheckmarkStyleSummary() {
-	const int mode = CheckmarkStyleMode();
-	if (mode == 1) {
+	EnsureCheckmarksLoaded();
+	const auto &s = CheckmarksCache();
+	if (s.mode == 1) {
 		return u"Точка (●)"_q;
 	}
-	if (mode == 2) {
+	if (s.mode == 2) {
 		return u"Свои PNG"_q;
+	}
+	if (s.mode == 3) {
+		return u"Эмодзи (%1 / %2)"_q.arg(s.deliveredEmoji, s.readEmoji);
 	}
 	return u"Классика (✓✓)"_q;
 }
@@ -5626,6 +5815,23 @@ bool PaintCustomCheckmark(
 			QPainter::Antialiasing | QPainter::SmoothPixmapTransform,
 			true);
 		p.drawImage(dst, img);
+		p.restore();
+		return true;
+	}
+	if (s.mode == 3) {
+		const QString &glyph = isRead ? s.readEmoji : s.deliveredEmoji;
+		if (glyph.isEmpty()) {
+			return false;
+		}
+		p.save();
+		p.setRenderHints(
+			QPainter::Antialiasing | QPainter::TextAntialiasing,
+			true);
+		QFont emojiFont(u"Segoe UI Emoji"_q);
+		emojiFont.setPixelSize(std::clamp(std::min(rect.width(), rect.height()) - 2, 10, 14));
+		p.setFont(emojiFont);
+		p.setPen(color);
+		p.drawText(rect, Qt::AlignCenter, glyph);
 		p.restore();
 		return true;
 	}
@@ -5700,6 +5906,7 @@ void ShowCheckmarkStudioBox(not_null<Window::SessionController*> controller) {
 			{ 0, u"Классические (✓✓)"_q },
 			{ 1, u"Минималистичная точка (●)"_q },
 			{ 2, u"Свои PNG (доставлено / прочитано)"_q },
+			{ 3, u"Эмодзи-галочки (👀 / 🔥, 💎 / 👑 и любые свои)"_q },
 		};
 		for (const auto &[val, label] : modes) {
 			box->addRow(object_ptr<Ui::Radiobutton>(
@@ -5718,6 +5925,58 @@ void ShowCheckmarkStudioBox(not_null<Window::SessionController*> controller) {
 			if (const auto ctrl = weakCtrl.get()) {
 				ctrl->showToast(u"Галочки прочтения: %1"_q.arg(CheckmarkStyleSummary()));
 			}
+		});
+
+		Ui::AddSkip(container);
+		Ui::AddSubsectionTitle(container, rpl::single(u"Эмодзи вместо галочек (быстрые наборы и свои)"_q));
+		const auto delivEmojiField = box->addRow(object_ptr<Ui::InputField>(
+			container,
+			st::defaultInputField,
+			rpl::single(u"Эмодзи «Доставлено» (напр. 👀)"_q),
+			CheckmarksCache().deliveredEmoji));
+		const auto readEmojiField = box->addRow(object_ptr<Ui::InputField>(
+			container,
+			st::defaultInputField,
+			rpl::single(u"Эмодзи «Прочитано» (напр. 🔥)"_q),
+			CheckmarksCache().readEmoji));
+		const QPointer<Ui::InputField> weakDelivField = delivEmojiField;
+		const QPointer<Ui::InputField> weakReadField = readEmojiField;
+
+		auto applyEmojiPair = [=](const QString &d, const QString &r) {
+			if (weakDelivField) weakDelivField->setText(d);
+			if (weakReadField) weakReadField->setText(r);
+			SaveCheckmarksConfig(3, d, r);
+			if (weakBox) {
+				modeGroup->setValue(3);
+				if (weakPreview) weakPreview->update();
+			}
+			if (const auto ctrl = weakCtrl.get()) {
+				ctrl->showToast(u"Эмодзи-галочки применены: %1 / %2"_q.arg(d, r));
+			}
+		};
+
+		const std::pair<QString, QString> presets[] = {
+			{ u"👀"_q, u"🔥"_q },
+			{ u"💎"_q, u"👑"_q },
+			{ u"🤍"_q, u"💜"_q },
+			{ u"🌙"_q, u"⭐"_q },
+			{ u"🫧"_q, u"⚡"_q },
+		};
+		for (const auto &[d, r] : presets) {
+			container->add(object_ptr<Ui::SettingsButton>(
+				container,
+				rpl::single(u"Набор: %1 (доставлено)  →  %2 (прочитано)"_q.arg(d, r)),
+				st::infoProfileButton))->setClickedCallback([=] {
+				applyEmojiPair(d, r);
+			});
+		}
+		container->add(object_ptr<Ui::SettingsButton>(
+			container,
+			rpl::single(u"Применить свои эмодзи из полей выше"_q),
+			st::infoProfileButton))->setClickedCallback([=] {
+			const auto d = weakDelivField ? weakDelivField->getLastText().trimmed() : u"👀"_q;
+			const auto r = weakReadField ? weakReadField->getLastText().trimmed() : u"🔥"_q;
+			applyEmojiPair(d.isEmpty() ? u"👀"_q : d, r.isEmpty() ? u"🔥"_q : r);
 		});
 
 		Ui::AddSkip(container);

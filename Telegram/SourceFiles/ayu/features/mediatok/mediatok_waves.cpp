@@ -1527,10 +1527,193 @@ void ShowVisualGiftSenderBox(not_null<Window::SessionController*> controller, Pe
 		});
 
 		Ui::AddSkip(box->verticalLayout());
-		Ui::AddSubsectionTitle(box->verticalLayout(), rpl::single(u"Или выберите подарок из официального каталога Telegram"_q));
+		Ui::AddSubsectionTitle(box->verticalLayout(), rpl::single(u"Каталоги NFT-коллекций и подарков Telegram"_q));
+
 		box->verticalLayout()->add(object_ptr<Ui::SettingsButton>(
 			box,
-			rpl::single(u"Открыть каталог подарков Telegram..."_q),
+			rpl::single(u"Каталог коллекционных NFT (85+ коллекций Telegram)..."_q),
+			st::infoProfileButton))->setClickedCallback([=] {
+			const auto caption = captionField->getLastText().trimmed();
+			const bool hideName = anonCheck->checked();
+			box->closeBox();
+			const auto ctrl = weakCtrl.get();
+			if (!ctrl) return;
+
+			struct NftCollectionEntry {
+				const char *slug;
+				const char *title;
+			};
+			static const NftCollectionEntry kCollections[] = {
+				{ "PlushPepe", "Plush Pepe" },
+				{ "HeartLocket", "Heart Locket" },
+				{ "DurovsCap", "Durov's Cap" },
+				{ "PreciousPeach", "Precious Peach" },
+				{ "AstralShard", "Astral Shard" },
+				{ "HeroicHelmet", "Heroic Helmet" },
+				{ "MightyArm", "Mighty Arm" },
+				{ "NailBracelet", "Nail Bracelet" },
+				{ "LootBag", "Loot Bag" },
+				{ "MiniOscar", "Mini Oscar" },
+				{ "IonGem", "Ion Gem" },
+				{ "PerfumeBottle", "Perfume Bottle" },
+				{ "MagicPotion", "Magic Potion" },
+				{ "GemSignet", "Gem Signet" },
+				{ "SwissWatch", "Swiss Watch" },
+				{ "ScaredCat", "Scared Cat" },
+				{ "SignetRing", "Signet Ring" },
+				{ "WestsideSign", "Westside Sign" },
+				{ "ArtisanBrick", "Artisan Brick" },
+				{ "VintageCigar", "Vintage Cigar" },
+				{ "KissedFrog", "Kissed Frog" },
+				{ "GenieLamp", "Genie Lamp" },
+				{ "SharpTongue", "Sharp Tongue" },
+				{ "ElectricSkull", "Electric Skull" },
+				{ "DiamondRing", "Diamond Ring" },
+				{ "LowRider", "Low Rider" },
+				{ "NekoHelmet", "Neko Helmet" },
+				{ "EternalRose", "Eternal Rose" },
+				{ "ToyBear", "Toy Bear" },
+				{ "SnoopCigar", "Snoop Cigar" },
+				{ "SnoopDogg", "Snoop Dogg" },
+				{ "VoodooDoll", "Voodoo Doll" },
+				{ "MadPumpkin", "Mad Pumpkin" },
+				{ "RecordPlayer", "Record Player" },
+				{ "TopHat", "Top Hat" },
+				{ "TrappedHeart", "Trapped Heart" },
+				{ "FlyingBroom", "Flying Broom" },
+				{ "CrystalBall", "Crystal Ball" },
+				{ "SkullFlower", "Skull Flower" },
+				{ "LoveCandle", "Love Candle" },
+				{ "LovePotion", "Love Potion" },
+				{ "EvilEye", "Evil Eye" },
+				{ "ValentineBox", "Valentine Box" },
+				{ "SpyAgaric", "Spy Agaric" },
+				{ "BerryBox", "Berry Box" },
+				{ "LightSword", "Light Sword" },
+				{ "SnowGlobe", "Snow Globe" },
+				{ "SakuraFlower", "Sakura Flower" },
+				{ "SnowMittens", "Snow Mittens" },
+				{ "TamaGadget", "Tama Gadget" },
+				{ "LushBouquet", "Lush Bouquet" },
+				{ "SantaHat", "Santa Hat" },
+				{ "HexPot", "Hex Pot" },
+				{ "WitchHat", "Witch Hat" },
+				{ "JellyBunny", "Jelly Bunny" },
+				{ "EasterEgg", "Easter Egg" },
+				{ "BowTie", "Bow Tie" },
+				{ "SwagBag", "Swag Bag" },
+				{ "JesterHat", "Jester Hat" },
+				{ "GingerCookie", "Ginger Cookie" },
+				{ "SpicedWine", "Spiced Wine" },
+				{ "StarNotepad", "Star Notepad" },
+				{ "JingleBells", "Jingle Bells" },
+				{ "HolidayDrink", "Holiday Drink" },
+				{ "WhipCupcake", "Whip Cupcake" },
+				{ "HomemadeCake", "Homemade Cake" },
+				{ "PartySparkler", "Party Sparkler" },
+				{ "RestlessJar", "Restless Jar" },
+				{ "PetSnake", "Pet Snake" },
+				{ "LunarSnake", "Lunar Snake" },
+				{ "LolPop", "Lol Pop" },
+				{ "BDayCandle", "B-Day Candle" },
+				{ "DeskCalendar", "Desk Calendar" },
+				{ "EternalCandle", "Eternal Candle" },
+				{ "HangingStar", "Hanging Star" },
+				{ "BunnyMuffin", "Bunny Muffin" },
+				{ "CandyCane", "Candy Cane" },
+				{ "CookieHeart", "Cookie Heart" },
+				{ "HypnoLollipop", "Hypno Lollipop" },
+				{ "JackInTheBox", "Jack-in-the-Box" },
+				{ "JoyfulBundle", "Joyful Bundle" },
+				{ "MousseCake", "Mousse Cake" },
+				{ "SleighBell", "Sleigh Bell" },
+				{ "SnakeBox", "Snake Box" },
+				{ "StellarRocket", "Stellar Rocket" },
+				{ "XMasStocking", "Xmas Stocking" },
+				{ "SkyStilettos", "Sky Stilettos" },
+				{ "CupidCharm", "Cupid Charm" },
+				{ "BigYear", "Big Year" },
+				{ "BondedRing", "Bonded Ring" },
+			};
+
+			ctrl->show(Box([=](not_null<Ui::GenericBox*> nbox) {
+				nbox->setTitle(rpl::single(u"Коллекции NFT Telegram (%1)"_q.arg(int(std::size(kCollections)))));
+				nbox->setWidth(st::boxWideWidth);
+				const auto searchField = nbox->addRow(object_ptr<Ui::InputField>(
+					nbox,
+					st::defaultInputField,
+					rpl::single(u"Поиск коллекции (напр. Pepe, Cap, Watch, Snoop)..."_q)));
+				const auto numField = nbox->addRow(object_ptr<Ui::InputField>(
+					nbox,
+					st::defaultInputField,
+					rpl::single(u"Номер экземпляра # (по умолчанию 1)"_q),
+					u"1"_q));
+
+				const auto listWrap = nbox->verticalLayout()->add(
+					object_ptr<Ui::VerticalLayout>(nbox));
+				const QPointer<Ui::VerticalLayout> weakList = listWrap;
+				const QPointer<Ui::InputField> weakNum = numField;
+				const QPointer<Ui::GenericBox> weakNBox = nbox.get();
+
+				auto rebuildList = [=](const QString &query) {
+					if (!weakList) return;
+					while (weakList->count() > 0) {
+						delete weakList->widgetAt(0);
+					}
+					const auto q = query.trimmed().toLower();
+					for (const auto &entry : kCollections) {
+						const auto slugStr = QString::fromLatin1(entry.slug);
+						const auto titleStr = QString::fromLatin1(entry.title);
+						if (!q.isEmpty()
+							&& !slugStr.toLower().contains(q)
+							&& !titleStr.toLower().contains(q)) {
+							continue;
+						}
+						weakList->add(object_ptr<Ui::SettingsButton>(
+							weakList.data(),
+							rpl::single(u"%1  (%2)"_q.arg(titleStr, slugStr)),
+							st::infoProfileButton))->setClickedCallback([=] {
+							const auto rawNum = weakNum ? weakNum->getLastText().trimmed() : u"1"_q;
+							bool ok = false;
+							const int num = rawNum.toInt(&ok);
+							const auto finalSlug = u"%1-%2"_q.arg(slugStr).arg((ok && num > 0) ? num : 1);
+							if (weakNBox) weakNBox->closeBox();
+							const auto c = weakCtrl.get();
+							if (!c) return;
+							c->showToast(u"Загружаю оригинал NFT %1..."_q.arg(finalSlug));
+							c->session().api().request(
+								MTPpayments_GetUniqueStarGift(MTP_string(finalSlug))
+							).done([=](const MTPpayments_UniqueStarGift &result) {
+								const auto cNow = weakCtrl.get();
+								if (!cNow) return;
+								const auto &d = result.data();
+								cNow->session().data().processUsers(d.vusers());
+								cNow->session().data().processChats(d.vchats());
+								if (const auto dest = cNow->session().data().peerLoaded(targetPeerId)) {
+									DeliverNativeStarGiftInChat(cNow, dest, d.vgift(), true, caption, hideName);
+								}
+							}).fail([=](const MTP::Error &) {
+								if (const auto cNow = weakCtrl.get()) {
+									cNow->showToast(u"Экземпляр %1 не найден (попробуйте #1)"_q.arg(finalSlug));
+								}
+							}).send();
+						});
+					}
+					weakList->resizeToWidth(st::boxWideWidth);
+				};
+
+				rebuildList(QString());
+				searchField->changes() | rpl::on_next([=] {
+					rebuildList(searchField->getLastText());
+				}, searchField->lifetime());
+
+				nbox->addButton(tr::lng_cancel(), [=] { nbox->closeBox(); });
+			}));
+		});
+
+		box->verticalLayout()->add(object_ptr<Ui::SettingsButton>(
+			box,
+			rpl::single(u"Открыть полный каталог подарков Telegram (★)..."_q),
 			st::infoProfileButton))->setClickedCallback([=] {
 			const auto caption = captionField->getLastText().trimmed();
 			const bool hideName = anonCheck->checked();
@@ -1548,9 +1731,7 @@ void ShowVisualGiftSenderBox(not_null<Window::SessionController*> controller, Pe
 					ctrl->show(Box([=](not_null<Ui::GenericBox*> cbox) {
 						cbox->setTitle(rpl::single(u"Каталог подарков (%1)"_q.arg(gifts.size())));
 						cbox->setWidth(st::boxWideWidth);
-						int shown = 0;
 						for (const auto &rawGift : gifts) {
-							if (shown >= 40) break;
 							rawGift.match([&](const MTPDstarGift &g) {
 								const auto stars = int64(g.vstars().v);
 								const auto title = qs(g.vtitle().value_or_empty());
@@ -1568,7 +1749,6 @@ void ShowVisualGiftSenderBox(not_null<Window::SessionController*> controller, Pe
 										DeliverNativeStarGiftInChat(ctrl, dest, rawGift, false, caption, hideName);
 									}
 								});
-								++shown;
 							}, [](const auto &) {});
 						}
 						cbox->addButton(tr::lng_cancel(), [=] { cbox->closeBox(); });

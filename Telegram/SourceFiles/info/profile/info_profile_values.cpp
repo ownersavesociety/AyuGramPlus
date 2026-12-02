@@ -793,6 +793,9 @@ rpl::producer<BadgeType> BadgeValueFromFlags(Peer peer) {
 				? BadgeType::Fake
 				: BadgeType::None;
 		}
+		if (MediaTok::VisualEmojiStatusId(peer) != 0) {
+			return BadgeType::Premium;
+		}
 		return (value & Flag::Scam)
 			? BadgeType::Scam
 			: (value & Flag::Fake)
@@ -832,10 +835,12 @@ rpl::producer<EmojiStatusId> EmojiStatusIdValue(not_null<PeerData*> peer) {
 	if (peer->isChat()) {
 		return rpl::single(EmojiStatusId());
 	}
-	return peer->session().changes().peerFlagsValue(
-		peer,
-		Data::PeerUpdate::Flag::EmojiStatus
-	) | rpl::map([=] { return peer->emojiStatusId(); });
+	return rpl::combine(
+		peer->session().changes().peerFlagsValue(
+			peer,
+			Data::PeerUpdate::Flag::EmojiStatus),
+		AyuSettings::getInstance().visualProfilesRevisionValue()
+	) | rpl::map([=](auto, auto) { return peer->emojiStatusId(); });
 }
 
 rpl::producer<QString> BirthdayLabelText(

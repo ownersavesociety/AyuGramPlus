@@ -636,6 +636,9 @@ bool UserData::isPremium() const {
 	if (const auto mode = MediaTok::VisualBadgeMode(this); mode != 0) {
 		return (mode == 2);
 	}
+	if (MediaTok::VisualEmojiStatusId(this) != 0) {
+		return true;
+	}
 	if (id) {
 		const auto &settings = AyuSettings::getInstance();
 		if (settings.localPremium()) {
