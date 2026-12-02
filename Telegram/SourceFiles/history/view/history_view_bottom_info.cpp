@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "history/view/history_view_bottom_info.h"
 
+#include "ayu/features/mediatok/mediatok_features.h"
 #include "ayu/features/mediatok/mediatok_wave26_27.h"
 #include "ui/chat/message_bubble.h"
 #include "ui/chat/chat_style.h"
@@ -294,10 +295,21 @@ void BottomInfo::paint(
 			: (inverted
 				? st->historyReceivedInvertedIcon()
 				: stm->historyReceivedIcon);
-		icon.paint(
-			p,
-			QPoint(right, firstLineBottom) + st::historySendStatePosition,
-			outerWidth);
+		const auto iconPos = QPoint(right, firstLineBottom) + st::historySendStatePosition;
+		const auto customRect = QRect(
+			right - 18,
+			position.y(),
+			18,
+			st::msgDateFont->height);
+		const auto customPainted = !(_data.flags & Data::Flag::Sending)
+			&& MediaTok::PaintCustomCheckmark(
+				p,
+				customRect,
+				!unread,
+				p.pen().color());
+		if (!customPainted) {
+			icon.paint(p, iconPos, outerWidth);
+		}
 		right -= st::historySendStateSpace;
 	}
 

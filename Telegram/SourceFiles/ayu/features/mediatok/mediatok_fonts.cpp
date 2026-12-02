@@ -1235,7 +1235,7 @@ void ShowFontsStudioBox(
 
 				Settings::AddButtonWithLabel(
 					listWrap,
-					rpl::single(u"✦ Создать свой шрифт (.ttf) — рисовать буквы"_q),
+					rpl::single(u"Создать свой шрифт (.ttf) — рисовать буквы"_q),
 					rpl::single(u"Конструктор"_q),
 					st::settingsButton,
 					{ &st::menuIconEdit }

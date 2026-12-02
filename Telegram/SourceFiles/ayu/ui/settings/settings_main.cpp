@@ -103,41 +103,55 @@ void BuildCategories(SectionBuilder &builder) {
 
 	builder.addSubsectionTitle(tr::ayu_CategoriesHeader());
 
-	builder.addSectionButton({
-		.title = rpl::single(u"MediaTok: AI, Видео, Войсмод"_q),
-		.targetSection = AyuMediaTok::Id(),
-		.icon = { &st::menuIconPremium },
-	});
-	builder.addSectionButton({
-		.title = rpl::single(u"Режим призрака и скрытность"_q),
-		.targetSection = AyuGhost::Id(),
-		.icon = { &st::menuIconGroupReactions },
-	});
-	builder.addSectionButton({
-		.title = tr::ayu_CategoryFilters(),
-		.targetSection = AyuFilters::Id(),
-		.icon = { &st::menuIconTagFilter },
-	});
-	builder.addSectionButton({
-		.title = tr::ayu_CategoryGeneral(),
-		.targetSection = AyuGeneral::Id(),
-		.icon = { &st::menuIconShowAll },
-	});
-	builder.addSectionButton({
-		.title = tr::ayu_CategoryAppearance(),
-		.targetSection = AyuAppearance::Id(),
-		.icon = { &st::menuIconPalette },
-	});
-	builder.addSectionButton({
-		.title = tr::ayu_CategoryChats(),
-		.targetSection = AyuChats::Id(),
-		.icon = { &st::menuIconChatBubble },
-	});
-	builder.addSectionButton({
-		.title = tr::ayu_CategoryOther(),
-		.targetSection = AyuOther::Id(),
-		.icon = { &st::menuIconFave },
-	});
+	MediaTok::BindSectionCustomIcon(
+		builder.addSectionButton({
+			.title = rpl::single(u"MediaTok: AI, Видео, Войсмод"_q),
+			.targetSection = AyuMediaTok::Id(),
+			.icon = { &st::menuIconPremium },
+		}),
+		u"section/mediatok"_q);
+	MediaTok::BindSectionCustomIcon(
+		builder.addSectionButton({
+			.title = rpl::single(u"Режим призрака и скрытность"_q),
+			.targetSection = AyuGhost::Id(),
+			.icon = { &st::menuIconGroupReactions },
+		}),
+		u"section/ghost"_q);
+	MediaTok::BindSectionCustomIcon(
+		builder.addSectionButton({
+			.title = tr::ayu_CategoryFilters(),
+			.targetSection = AyuFilters::Id(),
+			.icon = { &st::menuIconTagFilter },
+		}),
+		u"section/filters"_q);
+	MediaTok::BindSectionCustomIcon(
+		builder.addSectionButton({
+			.title = tr::ayu_CategoryGeneral(),
+			.targetSection = AyuGeneral::Id(),
+			.icon = { &st::menuIconShowAll },
+		}),
+		u"section/general"_q);
+	MediaTok::BindSectionCustomIcon(
+		builder.addSectionButton({
+			.title = tr::ayu_CategoryAppearance(),
+			.targetSection = AyuAppearance::Id(),
+			.icon = { &st::menuIconPalette },
+		}),
+		u"section/appearance"_q);
+	MediaTok::BindSectionCustomIcon(
+		builder.addSectionButton({
+			.title = tr::ayu_CategoryChats(),
+			.targetSection = AyuChats::Id(),
+			.icon = { &st::menuIconChatBubble },
+		}),
+		u"section/chats"_q);
+	MediaTok::BindSectionCustomIcon(
+		builder.addSectionButton({
+			.title = tr::ayu_CategoryOther(),
+			.targetSection = AyuOther::Id(),
+			.icon = { &st::menuIconFave },
+		}),
+		u"section/other"_q);
 }
 
 void BuildLinks(SectionBuilder &builder) {

@@ -1516,7 +1516,7 @@ void ShowFinanceHubBox(
 			});
 		};
 
-		addNav(u"💎🦋🚀 Кошельки Gram, CryptoBot @send и xRocket (Визуал + Рил) (.wallets)"_q, [=](not_null<Window::SessionController*> c) {
+		addNav(u"Кошельки Gram, CryptoBot @send и xRocket (Визуал + Рил) (.wallets)"_q, [=](not_null<Window::SessionController*> c) {
 			ShowCryptoWalletsHubBox(c, c->session().data().peerLoaded(targetPeerId));
 		});
 		addNav(u"Живые курсы TON / USDT / Stars (.p2p)"_q, [](not_null<Window::SessionController*> c) {
@@ -3446,12 +3446,12 @@ void ShowAntiCasinoAndKeywordsBox(not_null<Window::SessionController*> controlle
 
 		box->addRow(object_ptr<Ui::FlatLabel>(
 			box,
-			rpl::single(u"Скрывает входящие сообщения и рекламные посты с казино (🎰, 1win, 1xbet, Melbet, Mostbet, Vulkan, Pin-Up, Vavada, слоты, фриспины) и любыми вашими стоп-словами."_q),
+			rpl::single(u"Скрывает входящие сообщения и рекламные посты с казино (1win, 1xbet, Melbet, Mostbet, Vulkan, Pin-Up, Vavada, слоты, фриспины) и любыми вашими стоп-словами."_q),
 			st::boxLabel));
 
 		const auto casinoChk = box->addRow(object_ptr<Ui::Checkbox>(
 			box,
-			u"Анти-Казино щит (скрывать рекламу казино и 🎰)"_q,
+			u"Анти-Казино щит (скрывать рекламу казино и слоты)"_q,
 			FastCache().antiCasinoEnabled,
 			st::defaultBoxCheckbox));
 

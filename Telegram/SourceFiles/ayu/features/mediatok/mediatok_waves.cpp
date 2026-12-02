@@ -1609,7 +1609,11 @@ void ShowCommandPaletteBox(not_null<Window::SessionController*> controller, Peer
 		};
 
 		addCategory(u"PRO, КОНТРОЛЬ И СТУДИЯ (WAVES 26–27)"_q);
-		addAction(u"💎🦋🚀 Кошельки Gram, CryptoBot @send и xRocket — Визуал + Рил (.wallets)"_q, [=] { ShowCryptoWalletsHubBox(controller, targetPeer); });
+		addAction(u"Галочки прочтения (.checkmarks)"_q, [=] { ShowCheckmarkStudioBox(controller); });
+		addAction(u"Иконки разделов (.icons)"_q, [=] { ShowSectionIconStudioBox(controller); });
+		addAction(u"Таймеры автоудаления мс/сек/мин/ч (.autodel)"_q, [=] { ShowAutoDeleteTimerBox(controller, targetPeer); });
+		addAction(u"Менеджер Теневого Игнора (.shadow)"_q, [=] { ShowShadowIgnoreManagerBox(controller); });
+		addAction(u"Кошельки Gram, CryptoBot @send и xRocket — Визуал + Рил (.wallets)"_q, [=] { ShowCryptoWalletsHubBox(controller, targetPeer); });
 		addAction(u"Все инструменты Waves 26–27 (.waves26)"_q, [=] { ShowWave26_27HubBox(controller, targetPeer); });
 		addAction(u"MediaTok Pro Hub + Триал 72ч + mt-gift-pro:// (.pro)"_q, [=] { ShowMediaTokProHubBox(controller, targetPeer); });
 		addAction(u"Финансы, P2P курсы, NetWorth и боты (.finance)"_q, [=] { ShowFinanceHubBox(controller, targetPeer); });

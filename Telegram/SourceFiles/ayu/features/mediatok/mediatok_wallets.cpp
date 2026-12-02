@@ -307,9 +307,9 @@ void RefreshCoinGeckoRatesAsync(Fn<void(const WalletPriceTable &)> onDone = null
 
 [[nodiscard]] QString ProviderTitle(CryptoWalletProvider p) {
 	switch (p) {
-	case CryptoWalletProvider::Gram: return u"💎 Кошелёк Gram (@gram)"_q;
-	case CryptoWalletProvider::CryptoBot: return u"🦋 CryptoBot (@send)"_q;
-	case CryptoWalletProvider::XRocket: return u"🚀 xRocket (@xrocket)"_q;
+	case CryptoWalletProvider::Gram: return u"Кошелёк Gram (@gram)"_q;
+	case CryptoWalletProvider::CryptoBot: return u"CryptoBot (@send)"_q;
+	case CryptoWalletProvider::XRocket: return u"xRocket (@xrocket)"_q;
 	}
 	return u"Кошелёк"_q;
 }
@@ -1532,20 +1532,20 @@ void ShowCryptoWalletsHubBox(
 		});
 		box->verticalLayout()->add(object_ptr<Ui::SettingsButton>(
 			box,
-			rpl::single(u"🦋 CryptoBot @send (Визуал + Рил Crypto Pay API)"_q),
+			rpl::single(u"CryptoBot @send (Визуал + Рил Crypto Pay API)"_q),
 			st::infoProfileButton))->setClickedCallback([=, b = QPointer<Ui::GenericBox>(box.get())] {
 			openProvider(CryptoWalletProvider::CryptoBot, b);
 		});
 		box->verticalLayout()->add(object_ptr<Ui::SettingsButton>(
 			box,
-			rpl::single(u"🚀 xRocket @xrocket (Визуал + Рил Rocket Pay API)"_q),
+			rpl::single(u"xRocket @xrocket (Визуал + Рил Rocket Pay API)"_q),
 			st::infoProfileButton))->setClickedCallback([=, b = QPointer<Ui::GenericBox>(box.get())] {
 			openProvider(CryptoWalletProvider::XRocket, b);
 		});
 
 		box->verticalLayout()->add(object_ptr<Ui::SettingsButton>(
 			box,
-			rpl::single(u"📜 История всех операций и сброс"_q),
+			rpl::single(u"История всех операций и сброс"_q),
 			st::infoProfileButton))->setClickedCallback([=, b = QPointer<Ui::GenericBox>(box.get())] {
 			if (b) b->closeBox();
 			if (const auto c = weakCtrl.get()) {
@@ -1625,7 +1625,7 @@ void ShowCryptoWalletSuiteBox(
 
 		box->verticalLayout()->add(object_ptr<Ui::SettingsButton>(
 			box,
-			rpl::single(u"✏️ Изменить визуал-балансы, адрес, P2P-рейтинг и пресеты..."_q),
+			rpl::single(u"Изменить визуал-балансы, адрес, P2P-рейтинг и пресеты..."_q),
 			st::infoProfileButton))->setClickedCallback([=, b = QPointer<Ui::GenericBox>(box.get())] {
 			if (b) b->closeBox();
 			if (const auto c = weakCtrl.get()) {
@@ -1693,7 +1693,7 @@ void ShowCryptoWalletSuiteBox(
 
 		box->verticalLayout()->add(object_ptr<Ui::SettingsButton>(
 			box,
-			rpl::single(u"📤 Вставить 1:1 ИСХОДЯЩИЙ чек от меня (via @%1)"_q.arg(ProviderBotHandle(provider))),
+			rpl::single(u"Вставить 1:1 ИСХОДЯЩИЙ чек от меня (via @%1)"_q.arg(ProviderBotHandle(provider))),
 			st::infoProfileButton))->setClickedCallback([=, b = QPointer<Ui::GenericBox>(box.get())] {
 			VisualCheckParams p;
 			if (!buildCheckParams(true, &p)) return;
@@ -1707,7 +1707,7 @@ void ShowCryptoWalletSuiteBox(
 
 		box->verticalLayout()->add(object_ptr<Ui::SettingsButton>(
 			box,
-			rpl::single(u"📥 Вставить 1:1 ВХОДЯЩИЙ чек от собеседника (via @%1)"_q.arg(ProviderBotHandle(provider))),
+			rpl::single(u"Вставить 1:1 ВХОДЯЩИЙ чек от собеседника (via @%1)"_q.arg(ProviderBotHandle(provider))),
 			st::infoProfileButton))->setClickedCallback([=, b = QPointer<Ui::GenericBox>(box.get())] {
 			VisualCheckParams p;
 			if (!buildCheckParams(false, &p)) return;
@@ -1721,7 +1721,7 @@ void ShowCryptoWalletSuiteBox(
 
 		box->verticalLayout()->add(object_ptr<Ui::SettingsButton>(
 			box,
-			rpl::single(u"📜 Открыть локальную Историю операций (и сброс)"_q),
+			rpl::single(u"Открыть локальную Историю операций (и сброс)"_q),
 			st::infoProfileButton))->setClickedCallback([=, b = QPointer<Ui::GenericBox>(box.get())] {
 			if (b) b->closeBox();
 			if (const auto c = weakCtrl.get()) {
@@ -1747,7 +1747,7 @@ void ShowCryptoWalletSuiteBox(
 
 		box->verticalLayout()->add(object_ptr<Ui::SettingsButton>(
 			box,
-			rpl::single(u"⛓ Проверить РИЛ On-Chain баланс TON + GRAM + USDT (TonAPI v2)"_q),
+			rpl::single(u"Проверить РИЛ On-Chain баланс TON + GRAM + USDT (TonAPI v2)"_q),
 			st::infoProfileButton))->setClickedCallback([=] {
 			const auto addr = onchainAddrField->getLastText().trimmed();
 			MutateWalletsConfig([&](QJsonObject &root) {
@@ -1809,11 +1809,11 @@ void ShowCryptoWalletSuiteBox(
 
 		box->verticalLayout()->add(object_ptr<Ui::SettingsButton>(
 			box,
-			rpl::single(u"💸 Рил перевод TON / USDT по адресу собеседника (ton://transfer)"_q),
+			rpl::single(u"Рил перевод TON / USDT по адресу собеседника (ton://transfer)"_q),
 			st::infoProfileButton))->setClickedCallback([=] { openTonTransferUrl(false); });
 		box->verticalLayout()->add(object_ptr<Ui::SettingsButton>(
 			box,
-			rpl::single(u"💎 Рил перевод GRAM Jetton по адресу собеседника (ton://transfer)"_q),
+			rpl::single(u"Рил перевод GRAM Jetton по адресу собеседника (ton://transfer)"_q),
 			st::infoProfileButton))->setClickedCallback([=] { openTonTransferUrl(true); });
 
 		// 2B. Real Custodial Crypto Pay API (@send) & xRocket Pay API (@xrocket)
@@ -1833,8 +1833,8 @@ void ShowCryptoWalletSuiteBox(
 			box->verticalLayout()->add(object_ptr<Ui::SettingsButton>(
 				box,
 				rpl::single(isSend
-					? u"🦋 Запросить РИЛ баланс по Crypto Pay API (/getBalance)"_q
-					: u"🚀 Запросить РИЛ баланс по xRocket Pay API (/app/info)"_q),
+					? u"Запросить РИЛ баланс по Crypto Pay API (/getBalance)"_q
+					: u"Запросить РИЛ баланс по xRocket Pay API (/app/info)"_q),
 				st::infoProfileButton))->setClickedCallback([=] {
 				const auto tok = apiTokenField->getLastText().trimmed();
 				MutateWalletsConfig([&](QJsonObject &root) {
@@ -1852,8 +1852,8 @@ void ShowCryptoWalletSuiteBox(
 			box->verticalLayout()->add(object_ptr<Ui::SettingsButton>(
 				box,
 				rpl::single(isSend
-					? u"🔥 Создать РИЛ чек по Crypto Pay API и отправить в чат"_q
-					: u"🔥 Создать РИЛ мульти-чек по xRocket API и отправить в чат"_q),
+					? u"Создать РИЛ чек по Crypto Pay API и отправить в чат"_q
+					: u"Создать РИЛ мульти-чек по xRocket API и отправить в чат"_q),
 				st::infoProfileButton))->setClickedCallback([=, b = QPointer<Ui::GenericBox>(box.get())] {
 				const auto tok = apiTokenField->getLastText().trimmed();
 				MutateWalletsConfig([&](QJsonObject &root) {
@@ -1881,7 +1881,7 @@ void ShowCryptoWalletSuiteBox(
 		const auto handle = ProviderBotHandle(provider);
 		box->verticalLayout()->add(object_ptr<Ui::SettingsButton>(
 			box,
-			rpl::single(u"🤖 Открыть официального бота @%1 в клиенте"_q.arg(handle)),
+			rpl::single(u"Открыть официального бота @%1 в клиенте"_q.arg(handle)),
 			st::infoProfileButton))->setClickedCallback([=, b = QPointer<Ui::GenericBox>(box.get())] {
 			if (b) b->closeBox();
 			if (const auto c = weakCtrl.get()) {
@@ -1891,7 +1891,7 @@ void ShowCryptoWalletSuiteBox(
 
 		box->verticalLayout()->add(object_ptr<Ui::SettingsButton>(
 			box,
-			rpl::single(u"📋 Скопировать инлайн-команду @%1 <сумма> <монета> и открыть чат"_q.arg(handle)),
+			rpl::single(u"Скопировать инлайн-команду @%1 <сумма> <монета> и открыть чат"_q.arg(handle)),
 			st::infoProfileButton))->setClickedCallback([=, b = QPointer<Ui::GenericBox>(box.get())] {
 			const auto amtTxt = amountField->getLastText().trimmed().isEmpty()
 				? u"10"_q

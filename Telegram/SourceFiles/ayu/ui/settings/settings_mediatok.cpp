@@ -47,25 +47,27 @@ void BuildGeminiSection(SectionBuilder &builder) {
 
 	builder.addSubsectionTitle(rpl::single(u"Gemini API (.ai)"_q));
 
-	builder.addButton({
-		.id = u"mediatok/geminiApiKey"_q,
-		.title = rpl::single(u"Gemini API Key"_q),
-		.icon = { &st::menuIconBot },
-		.label = settings->geminiApiKeyValue() | rpl::map(MaskGeminiKey),
-		.onClick = [=] {
-			if (!controller) {
-				return;
-			}
-			controller->show(Box<EditMarkBox>(
-				rpl::single(u"Gemini API Key"_q),
-				AyuSettings::getInstance().geminiApiKey(),
-				QString(),
-				[=](const QString &value) {
-					AyuSettings::getInstance().setGeminiApiKey(value.trimmed());
-					controller->showToast(u"MediaTok: Gemini API Key сохранён"_q);
-				}));
-		},
-	});
+	MediaTok::BindSectionCustomIcon(
+		builder.addButton({
+			.id = u"mediatok/geminiApiKey"_q,
+			.title = rpl::single(u"Gemini API Key"_q),
+			.icon = { &st::menuIconBot },
+			.label = settings->geminiApiKeyValue() | rpl::map(MaskGeminiKey),
+			.onClick = [=] {
+				if (!controller) {
+					return;
+				}
+				controller->show(Box<EditMarkBox>(
+					rpl::single(u"Gemini API Key"_q),
+					AyuSettings::getInstance().geminiApiKey(),
+					QString(),
+					[=](const QString &value) {
+						AyuSettings::getInstance().setGeminiApiKey(value.trimmed());
+						controller->showToast(u"MediaTok: Gemini API Key сохранён"_q);
+					}));
+			},
+		}),
+		u"mediatok/geminiApiKey"_q);
 
 	builder.addButton({
 		.id = u"mediatok/geminiModel"_q,
@@ -274,38 +276,40 @@ void BuildVoicemodSection(SectionBuilder &builder) {
 
 	builder.addSubsectionTitle(rpl::single(u"Voicemod (Голосовые и кружки)"_q));
 
-	builder.addButton({
-		.id = u"mediatok/voicemodPreset"_q,
-		.title = rpl::single(u"Эффект голоса"_q),
-		.icon = { &st::menuIconPremium },
-		.label = settings->voicemodPresetValue() | rpl::map([](int p) {
-			return MediaTok::VoicemodPresetName(p);
+	MediaTok::BindSectionCustomIcon(
+		builder.addButton({
+			.id = u"mediatok/voicemodPreset"_q,
+			.title = rpl::single(u"Эффект голоса"_q),
+			.icon = { &st::menuIconPremium },
+			.label = settings->voicemodPresetValue() | rpl::map([](int p) {
+				return MediaTok::VoicemodPresetName(p);
+			}),
+			.onClick = [=] {
+				if (!controller) {
+					return;
+				}
+				std::vector<QString> options;
+				options.reserve(MediaTok::kVoicemodPresetCount);
+				for (int i = 0; i < MediaTok::kVoicemodPresetCount; ++i) {
+					options.push_back(MediaTok::VoicemodPresetName(i));
+				}
+				const auto initial = std::clamp(
+					AyuSettings::getInstance().voicemodPreset(),
+					0,
+					MediaTok::kVoicemodPresetCount - 1);
+				controller->show(Box([=](not_null<Ui::GenericBox*> box) {
+					SingleChoiceBox(box, {
+						.title = rpl::single(u"Эффект Voicemod"_q),
+						.options = options,
+						.initialSelection = initial,
+						.callback = [=](int index) {
+							AyuSettings::getInstance().setVoicemodPreset(index);
+						},
+					});
+				}));
+			},
 		}),
-		.onClick = [=] {
-			if (!controller) {
-				return;
-			}
-			std::vector<QString> options;
-			options.reserve(MediaTok::kVoicemodPresetCount);
-			for (int i = 0; i < MediaTok::kVoicemodPresetCount; ++i) {
-				options.push_back(MediaTok::VoicemodPresetName(i));
-			}
-			const auto initial = std::clamp(
-				AyuSettings::getInstance().voicemodPreset(),
-				0,
-				MediaTok::kVoicemodPresetCount - 1);
-			controller->show(Box([=](not_null<Ui::GenericBox*> box) {
-				SingleChoiceBox(box, {
-					.title = rpl::single(u"Эффект Voicemod"_q),
-					.options = options,
-					.initialSelection = initial,
-					.callback = [=](int index) {
-						AyuSettings::getInstance().setVoicemodPreset(index);
-					},
-				});
-			}));
-		},
-	});
+		u"mediatok/voicemodPreset"_q);
 
 	builder.addSkip();
 	builder.addDividerText(rpl::single(
@@ -332,22 +336,52 @@ void BuildCleanupSection(SectionBuilder &builder) {
 		},
 	});
 
+	MediaTok::BindSectionCustomIcon(
+		builder.addButton({
+			.id = u"mediatok/autoDelete"_q,
+			.title = rpl::single(u"Таймеры автоудаления (мс / сек / мин / ч)"_q),
+			.icon = { &st::menuIconTimer },
+			.label = autoDelRefresh->events_starting_with({}) | rpl::map([] {
+				return u"%1 чатов"_q.arg(MediaTok::ActiveAutoDeleteTimerCount());
+			}),
+			.onClick = [=] {
+				if (controller) {
+					MediaTok::ShowAutoDeleteTimerBox(controller);
+				}
+			},
+		}),
+		u"mediatok/autoDelete"_q);
+
 	builder.addButton({
 		.id = u"mediatok/clearAutoDelList"_q,
-		.title = rpl::single(u"Сбросить таймеры .autodel"_q),
-		.icon = { &st::menuIconTimer },
+		.title = rpl::single(u"Сбросить все таймеры .autodel"_q),
+		.icon = { &st::menuIconClear },
 		.label = autoDelRefresh->events_starting_with({}) | rpl::map([] {
-			return u"%1 чатов"_q.arg(
-				AyuSettings::getInstance().autoDeleteOutgoingPeers().size());
+			return u"%1 чатов"_q.arg(MediaTok::ActiveAutoDeleteTimerCount());
 		}),
 		.onClick = [=] {
-			AyuSettings::getInstance().clearAutoDeleteOutgoingPeers();
+			MediaTok::ClearAllAutoDeleteOutgoingTimers();
 			autoDelRefresh->fire({});
 			if (controller) {
 				controller->showToast(u"MediaTok: все таймеры .autodel сброшены"_q);
 			}
 		},
 	});
+
+	MediaTok::BindSectionCustomIcon(
+		builder.addButton({
+			.id = u"mediatok/shadowIgnore"_q,
+			.title = rpl::single(u"Менеджер Теневого Игнора"_q),
+			.icon = { &st::menuIconStealth },
+			.label = rpl::single(
+				u"%1 в списке"_q.arg(AyuSettings::getInstance().shadowBanIds().size())),
+			.onClick = [=] {
+				if (controller) {
+					MediaTok::ShowShadowIgnoreManagerBox(controller);
+				}
+			},
+		}),
+		u"mediatok/shadowIgnore"_q);
 
 	builder.addButton({
 		.id = u"mediatok/clearWipeList"_q,
@@ -440,7 +474,7 @@ void BuildCleanupSection(SectionBuilder &builder) {
 
 	builder.addButton({
 		.id = u"mediatok/cryptoWalletsHub"_q,
-		.title = rpl::single(u"💎🦋🚀 Кошельки Gram, CryptoBot @send и xRocket — Визуал + Рил (.wallets)"_q),
+		.title = rpl::single(u"Кошельки Gram, CryptoBot @send и xRocket — Визуал + Рил (.wallets)"_q),
 		.icon = { &st::menuIconShop },
 		.onClick = [=] {
 			if (controller) {
@@ -515,19 +549,21 @@ void BuildFontsSection(SectionBuilder &builder) {
 
 	builder.addSubsectionTitle(rpl::single(u"Шрифты клиента и текста сообщений"_q));
 
-	builder.addButton({
-		.id = u"mediatok/fontsStudio"_q,
-		.title = rpl::single(u"Студия шрифтов MediaTok (80+ клиента • .ttf редактор • 32 стиля чата)"_q),
-		.icon = { &st::menuIconFont },
-		.label = rpl::single(MediaTok::ActiveChatTextStyleId().isEmpty()
-			? u"80+ шрифтов"_q
-			: MediaTok::ActiveChatTextStyleName()),
-		.onClick = [=] {
-			if (controller) {
-				MediaTok::ShowFontsStudioBox(controller, 0);
-			}
-		},
-	});
+	MediaTok::BindSectionCustomIcon(
+		builder.addButton({
+			.id = u"mediatok/fontsStudio"_q,
+			.title = rpl::single(u"Студия шрифтов MediaTok (80+ клиента • .ttf редактор • 32 стиля чата)"_q),
+			.icon = { &st::menuIconFont },
+			.label = rpl::single(MediaTok::ActiveChatTextStyleId().isEmpty()
+				? u"80+ шрифтов"_q
+				: MediaTok::ActiveChatTextStyleName()),
+			.onClick = [=] {
+				if (controller) {
+					MediaTok::ShowFontsStudioBox(controller, 0);
+				}
+			},
+		}),
+		u"mediatok/fontsStudio"_q);
 
 	builder.addButton({
 		.id = u"mediatok/ttfCreator"_q,
@@ -578,52 +614,90 @@ void BuildAutoUpdateSection(SectionBuilder &builder) {
 
 	builder.addSubsectionTitle(rpl::single(u"MediaTok"_q));
 
-	builder.addButton({
-		.id = u"mediatok/updateCenter"_q,
-		.title = rpl::single(u"Обновление"_q),
-		.icon = { &st::menuIconRestore },
-		.label = rpl::single(u"#%1"_q.arg(MediaTok::CurrentWindowsBuildNumber())),
-		.onClick = [=] {
-			if (controller) {
-				MediaTok::ShowUpdateCenterBox(controller);
-			}
-		},
-	});
+	MediaTok::BindSectionCustomIcon(
+		builder.addButton({
+			.id = u"mediatok/updateCenter"_q,
+			.title = rpl::single(u"Обновление"_q),
+			.icon = { &st::menuIconRestore },
+			.label = rpl::single(u"#%1"_q.arg(MediaTok::CurrentWindowsBuildNumber())),
+			.onClick = [=] {
+				if (controller) {
+					MediaTok::ShowUpdateCenterBox(controller);
+				}
+			},
+		}),
+		u"mediatok/updateCenter"_q);
 
-	builder.addButton({
-		.id = u"mediatok/tonkeeperWallet"_q,
-		.title = rpl::single(u"Tonkeeper"_q),
-		.icon = { &st::menuIconMediaTokGram },
-		.label = rpl::single(u"Кошелёк"_q),
-		.onClick = [=] {
-			if (controller) {
-				MediaTok::ShowTonkeeperWalletBox(controller, nullptr);
-			}
-		},
-	});
+	MediaTok::BindSectionCustomIcon(
+		builder.addButton({
+			.id = u"mediatok/tonkeeperWallet"_q,
+			.title = rpl::single(u"Tonkeeper"_q),
+			.icon = { &st::menuIconMediaTokGram },
+			.label = rpl::single(u"Кошелёк"_q),
+			.onClick = [=] {
+				if (controller) {
+					MediaTok::ShowTonkeeperWalletBox(controller, nullptr);
+				}
+			},
+		}),
+		u"mediatok/tonkeeperWallet"_q);
 
-	builder.addButton({
-		.id = u"mediatok/antiCasinoKeywords"_q,
-		.title = rpl::single(u"Анти-Казино и Фильтр слов"_q),
-		.icon = { &st::menuIconDelete },
-		.onClick = [=] {
-			if (controller) {
-				MediaTok::ShowAntiCasinoAndKeywordsBox(controller);
-			}
-		},
-	});
+	MediaTok::BindSectionCustomIcon(
+		builder.addButton({
+			.id = u"mediatok/checkmarks"_q,
+			.title = rpl::single(u"Галочки прочтения"_q),
+			.icon = { &st::menuIconSelect },
+			.label = rpl::single(MediaTok::CheckmarkStyleSummary()),
+			.onClick = [=] {
+				if (controller) {
+					MediaTok::ShowCheckmarkStudioBox(controller);
+				}
+			},
+		}),
+		u"mediatok/checkmarks"_q);
 
-	builder.addButton({
-		.id = u"mediatok/builtInProxies"_q,
-		.title = rpl::single(u"Встроенные прокси"_q),
-		.icon = { &st::menuIconLink },
-		.label = rpl::single(u"1 клик"_q),
-		.onClick = [=] {
-			if (controller) {
-				MediaTok::ShowBuiltInProxiesBox(controller);
-			}
-		},
-	});
+	MediaTok::BindSectionCustomIcon(
+		builder.addButton({
+			.id = u"mediatok/sectionIcons"_q,
+			.title = rpl::single(u"Иконки разделов"_q),
+			.icon = { &st::menuIconPalette },
+			.label = rpl::single(MediaTok::CustomSectionIconCount() > 0
+				? u"%1 PNG"_q.arg(MediaTok::CustomSectionIconCount())
+				: u"Стандарт"_q),
+			.onClick = [=] {
+				if (controller) {
+					MediaTok::ShowSectionIconStudioBox(controller);
+				}
+			},
+		}),
+		u"mediatok/sectionIcons"_q);
+
+	MediaTok::BindSectionCustomIcon(
+		builder.addButton({
+			.id = u"mediatok/antiCasinoKeywords"_q,
+			.title = rpl::single(u"Анти-Казино и Фильтр слов"_q),
+			.icon = { &st::menuIconDelete },
+			.onClick = [=] {
+				if (controller) {
+					MediaTok::ShowAntiCasinoAndKeywordsBox(controller);
+				}
+			},
+		}),
+		u"mediatok/antiCasinoKeywords"_q);
+
+	MediaTok::BindSectionCustomIcon(
+		builder.addButton({
+			.id = u"mediatok/builtInProxies"_q,
+			.title = rpl::single(u"Встроенные прокси"_q),
+			.icon = { &st::menuIconLink },
+			.label = rpl::single(u"1 клик"_q),
+			.onClick = [=] {
+				if (controller) {
+					MediaTok::ShowBuiltInProxiesBox(controller);
+				}
+			},
+		}),
+		u"mediatok/builtInProxies"_q);
 
 	builder.addSkip();
 }

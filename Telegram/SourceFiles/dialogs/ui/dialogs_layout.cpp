@@ -53,6 +53,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 // AyuGram includes
 #include "ayu/features/filters/filters_controller.h"
+#include "ayu/features/mediatok/mediatok_features.h"
 #include "styles/style_ayu_icons.h"
 
 
@@ -833,6 +834,8 @@ void PaintRow(
 			texttop,
 			context.width);
 	}
+	bool isCheckmarkState = false;
+	bool isCheckmarkRead = false;
 	const auto sendStateIcon = [&]() -> const style::icon* {
 		if (!thread) {
 			return nullptr;
@@ -851,12 +854,15 @@ void PaintRow(
 			}
 		} else if (item && !item->isEmpty() && item->needCheck()) {
 			if (!item->isSending() && !item->hasFailed()) {
+				isCheckmarkState = true;
 				if (item->unread(thread)) {
+					isCheckmarkRead = false;
 					return &ThreeStateIcon(
 						st::dialogsSentIcon,
 						context.active,
 						context.selected);
 				}
+				isCheckmarkRead = true;
 				return &ThreeStateIcon(
 					st::dialogsReceivedIcon,
 					context.active,
@@ -871,7 +877,26 @@ void PaintRow(
 	}();
 	if (sendStateIcon) {
 		rectForName.setWidth(rectForName.width() - st::dialogsSendStateSkip);
-		sendStateIcon->paint(p, rectForName.topLeft() + QPoint(rectForName.width(), 0), context.width);
+		const auto iconPos = rectForName.topLeft() + QPoint(rectForName.width(), 0);
+		const auto customColor = context.active
+			? st::dialogsSentIconFgActive->c
+			: context.selected
+			? st::dialogsSentIconFgOver->c
+			: st::dialogsSentIconFg->c;
+		const auto customRect = QRect(
+			iconPos.x() + 2,
+			iconPos.y() + 1,
+			16,
+			16);
+		const auto customPainted = isCheckmarkState
+			&& MediaTok::PaintCustomCheckmark(
+				p,
+				customRect,
+				isCheckmarkRead,
+				customColor);
+		if (!customPainted) {
+			sendStateIcon->paint(p, iconPos, context.width);
+		}
 	}
 
 	p.setFont(st::semiboldFont);

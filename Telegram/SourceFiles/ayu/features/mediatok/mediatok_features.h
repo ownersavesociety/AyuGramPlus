@@ -16,11 +16,22 @@
 
 class HistoryItem;
 class PeerData;
+class QColor;
 class QImage;
+class QPainter;
+class QRect;
 
 namespace Main {
 class Session;
 } // namespace Main
+
+namespace style {
+struct SettingsButton;
+} // namespace style
+
+namespace Ui {
+class SettingsButton;
+} // namespace Ui
 
 namespace Window {
 class SessionController;
@@ -143,6 +154,36 @@ void CheckForUpdates(
 	not_null<Window::SessionController*> controller,
 	bool silentIfUpToDate = false);
 void ShowUpdateCenterBox(
+	not_null<Window::SessionController*> controller);
+
+[[nodiscard]] int CheckmarkStyleMode();
+[[nodiscard]] QString CheckmarkStyleSummary();
+[[nodiscard]] bool PaintCustomCheckmark(
+	QPainter &p,
+	const QRect &rect,
+	bool isRead,
+	const QColor &color);
+void ShowCheckmarkStudioBox(
+	not_null<Window::SessionController*> controller);
+
+[[nodiscard]] int CustomSectionIconCount();
+void BindSectionCustomIcon(
+	Ui::SettingsButton *button,
+	const QString &sectionKey,
+	const style::SettingsButton *st = nullptr);
+void ShowSectionIconStudioBox(
+	not_null<Window::SessionController*> controller);
+
+[[nodiscard]] std::optional<int64> ParseDurationMs(const QString &raw);
+[[nodiscard]] QString FormatDurationMs(int64 ms);
+[[nodiscard]] int64 AutoDeleteOutgoingMs(int64 dialogId);
+void SetAutoDeleteOutgoingMs(int64 dialogId, int64 ms);
+void ClearAllAutoDeleteOutgoingTimers();
+[[nodiscard]] int ActiveAutoDeleteTimerCount();
+void ShowAutoDeleteTimerBox(
+	not_null<Window::SessionController*> controller,
+	PeerData *targetPeer = nullptr);
+void ShowShadowIgnoreManagerBox(
 	not_null<Window::SessionController*> controller);
 
 } // namespace MediaTok
