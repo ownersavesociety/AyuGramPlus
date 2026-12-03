@@ -162,6 +162,138 @@ QNetworkAccessManager &Wave26Net() {
 	return cWorkingDir() + u"tdata/mediatok_snippets.json"_q;
 }
 
+[[nodiscard]] QString ProAnchorPath() {
+	const auto appData = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
+	const auto baseDir = appData.isEmpty() ? (QDir::homePath() + u"/.mediatok"_q) : (appData + u"/MediaTok"_q);
+	return baseDir + u"/.pro_trial_anchor.json"_q;
+}
+
+[[nodiscard]] QString AdminLogFilePath(int64 dialogId) {
+	return cWorkingDir() + u"tdata/MediaTok_AdminLogs/adminlog_%1.json"_q.arg(dialogId);
+}
+
+[[nodiscard]] QJsonObject LoadJsonObj(const QString &path) {
+	QFile f(path);
+	if (!f.open(QIODevice::ReadOnly)) {
+		return {};
+	}
+	const auto doc = QJsonDocument::fromJson(f.readAll());
+	return doc.isObject() ? doc.object() : QJsonObject{};
+}
+
+void SaveJsonObj(const QString &path, const QJsonObject &obj) {
+	QDir().mkpath(QFileInfo(path).absolutePath());
+	QSaveFile f(path);
+	if (f.open(QIODevice::WriteOnly)) {
+		f.write(QJsonDocument(obj).toJson(QJsonDocument::Indented));
+		f.commit();
+	}
+}
+
+struct FastVisualCache {
+	bool loaded = false;
+	bool hideEdited = false;
+	bool syncMediaRadius = false;
+	bool blockLimitedConvert = true;
+	bool guardUniqueTransfer = true;
+	bool warnInviteRequest = true;
+	bool preSendPiiGuard = false;
+	bool autoLockdown777000 = false;
+	bool onlinePingEnabled = true;
+	bool antiCasinoEnabled = false;
+	QString keywordFilterRaw;
+	QStringList keywordFilterTerms;
+	QString lockdownWhitelistRaw;
+	QStringList lockdownWhitelistTerms;
+	qint64 lockdownPausedUntilUnix = 0;
+	QString bubbleLinkHex;
+	std::optional<QColor> bubbleLinkColor;
+	std::unordered_set<int64> vipPeers;
+	std::unordered_set<int64> readPushPeers;
+};
+
+FastVisualCache &FastCache() {
+	static FastVisualCache c;
+	return c;
+}
+
+void ReloadFastCacheFromJson(const QJsonObject &cfg) {
+	auto &c = FastCache();
+	c.loaded = true;
+	c.hideEdited = cfg.value(u"hideEditedLabel"_q).toBool(false);
+	c.syncMediaRadius = cfg.value(u"syncMediaRadius"_q).toBool(false);
+	c.blockLimitedConvert = cfg.value(u"blockLimitedGiftConvert"_q).toBool(true);
+	c.guardUniqueTransfer = cfg.value(u"guardUniqueGiftTransfer"_q).toBool(true);
+	c.warnInviteRequest = cfg.value(u"warnInviteRequestNeeded"_q).toBool(true);
+	c.preSendPiiGuard = cfg.value(u"preSendPiiGuard"_q).toBool(false);
+	c.autoLockdown777000 = cfg.value(u"autoLockdown777000"_q).toBool(true);
+	c.onlinePingEnabled = cfg.value(u"onlinePingEnabled"_q).toBool(true);
+	c.antiCasinoEnabled = cfg.value(u"antiCasinoEnabled"_q).toBool(false);
+	c.keywordFilterRaw = cfg.value(u"keywordFilterRaw"_q).toString().trimmed();
+	c.keywordFilterTerms.clear();
+	for (const auto &part : c.keywordFilterRaw.split(QRegularExpression(u"[,;\\r\\n]+"_q), Qt::SkipEmptyParts)) {
+		const auto t = part.trimmed().toLower();
+		if (!t.isEmpty()) c.keywordFilterTerms << t;
+	}
+	c.lockdownWhitelistRaw = cfg.contains(u"lockdownWhitelistRaw"_q)
+		? cfg.value(u"lockdownWhitelistRaw"_q).toString().trimmed()
+		: u"MediaTok"_q;
+	c.lockdownWhitelistTerms.clear();
+	for (const auto &part : c.lockdownWhitelistRaw.split(QRegularExpression(u"[,;\\r\\n]+"_q), Qt::SkipEmptyParts)) {
+		const auto t = part.trimmed().toLower();
+		if (!t.isEmpty()) c.lockdownWhitelistTerms << t;
+	}
+	c.lockdownPausedUntilUnix = qint64(cfg.value(u"lockdownPausedUntilUnix"_q).toDouble(0.0));
+	c.bubbleLinkHex = cfg.value(u"bubbleLinkHex"_q).toString().trimmed();
+	if (!c.bubbleLinkHex.isEmpty() && QColor::isValidColorName(c.bubbleLinkHex)) {
+		c.bubbleLinkColor = QColor::fromString(c.bubbleLinkHex);
+	} else {
+		c.bubbleLinkColor = std::nullopt;
+	}
+	Ui::SetSyncMediaThumbRadiusWithBubble(c.syncMediaRadius);
+	Ui::SetCustomBubbleLinkColorOverride(c.bubbleLinkColor);
+	c.vipPeers.clear();
+	for (const auto &v : cfg.value(u"vipPeers"_q).toArray()) {
+		const auto id = int64(v.toInteger(0));
+		if (id != 0) {
+			c.vipPeers.insert(id);
+		}
+	}
+	c.readPushPeers.clear();
+	for (const auto &v : cfg.value(u"readPushPeers"_q).toArray()) {
+		const auto id = int64(v.toInteger(0));
+		if (id != 0) {
+			c.readPushPeers.insert(id);
+		}
+	}
+}
+
+[[nodiscard]] QJsonObject LoadWave26Config() {
+	auto obj = LoadJsonObj(Wave26ConfigPath());
+	if (!obj.contains(u"ollamaEndpoint"_q)) {
+		obj.insert(u"ollamaEndpoint"_q, u"http://127.0.0.1:11434"_q);
+	}
+	if (!obj.contains(u"ollamaModel"_q)) {
+		obj.insert(u"ollamaModel"_q, u"llama3.2"_q);
+	}
+	if (!obj.contains(u"ollamaLanOnly"_q)) {
+		obj.insert(u"ollamaLanOnly"_q, true);
+	}
+	ReloadFastCacheFromJson(obj);
+	return obj;
+}
+
+void SaveWave26Config(const QJsonObject &obj) {
+	SaveJsonObj(Wave26ConfigPath(), obj);
+	ReloadFastCacheFromJson(obj);
+}
+
+void EnsureFastCache() {
+	if (!FastCache().loaded) {
+		(void)LoadWave26Config();
+	}
+}
+
 [[nodiscard]] QString UsernameHistoryPath() {
 	return cWorkingDir() + u"tdata/mediatok_username_history.json"_q;
 }
@@ -321,138 +453,6 @@ void ShowSessionsAuditBox(not_null<Window::SessionController*> controller) {
 			box->addButton(rpl::single(u"Закрыть"_q), [=] { box->closeBox(); });
 		}));
 	}).send();
-}
-
-[[nodiscard]] QString ProAnchorPath() {
-	const auto appData = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
-	const auto baseDir = appData.isEmpty() ? (QDir::homePath() + u"/.mediatok"_q) : (appData + u"/MediaTok"_q);
-	return baseDir + u"/.pro_trial_anchor.json"_q;
-}
-
-[[nodiscard]] QString AdminLogFilePath(int64 dialogId) {
-	return cWorkingDir() + u"tdata/MediaTok_AdminLogs/adminlog_%1.json"_q.arg(dialogId);
-}
-
-[[nodiscard]] QJsonObject LoadJsonObj(const QString &path) {
-	QFile f(path);
-	if (!f.open(QIODevice::ReadOnly)) {
-		return {};
-	}
-	const auto doc = QJsonDocument::fromJson(f.readAll());
-	return doc.isObject() ? doc.object() : QJsonObject{};
-}
-
-void SaveJsonObj(const QString &path, const QJsonObject &obj) {
-	QDir().mkpath(QFileInfo(path).absolutePath());
-	QSaveFile f(path);
-	if (f.open(QIODevice::WriteOnly)) {
-		f.write(QJsonDocument(obj).toJson(QJsonDocument::Indented));
-		f.commit();
-	}
-}
-
-struct FastVisualCache {
-	bool loaded = false;
-	bool hideEdited = false;
-	bool syncMediaRadius = false;
-	bool blockLimitedConvert = true;
-	bool guardUniqueTransfer = true;
-	bool warnInviteRequest = true;
-	bool preSendPiiGuard = false;
-	bool autoLockdown777000 = false;
-	bool onlinePingEnabled = true;
-	bool antiCasinoEnabled = false;
-	QString keywordFilterRaw;
-	QStringList keywordFilterTerms;
-	QString lockdownWhitelistRaw;
-	QStringList lockdownWhitelistTerms;
-	qint64 lockdownPausedUntilUnix = 0;
-	QString bubbleLinkHex;
-	std::optional<QColor> bubbleLinkColor;
-	std::unordered_set<int64> vipPeers;
-	std::unordered_set<int64> readPushPeers;
-};
-
-FastVisualCache &FastCache() {
-	static FastVisualCache c;
-	return c;
-}
-
-void ReloadFastCacheFromJson(const QJsonObject &cfg) {
-	auto &c = FastCache();
-	c.loaded = true;
-	c.hideEdited = cfg.value(u"hideEditedLabel"_q).toBool(false);
-	c.syncMediaRadius = cfg.value(u"syncMediaRadius"_q).toBool(false);
-	c.blockLimitedConvert = cfg.value(u"blockLimitedGiftConvert"_q).toBool(true);
-	c.guardUniqueTransfer = cfg.value(u"guardUniqueGiftTransfer"_q).toBool(true);
-	c.warnInviteRequest = cfg.value(u"warnInviteRequestNeeded"_q).toBool(true);
-	c.preSendPiiGuard = cfg.value(u"preSendPiiGuard"_q).toBool(false);
-	c.autoLockdown777000 = cfg.value(u"autoLockdown777000"_q).toBool(true);
-	c.onlinePingEnabled = cfg.value(u"onlinePingEnabled"_q).toBool(true);
-	c.antiCasinoEnabled = cfg.value(u"antiCasinoEnabled"_q).toBool(false);
-	c.keywordFilterRaw = cfg.value(u"keywordFilterRaw"_q).toString().trimmed();
-	c.keywordFilterTerms.clear();
-	for (const auto &part : c.keywordFilterRaw.split(QRegularExpression(u"[,;\\r\\n]+"_q), Qt::SkipEmptyParts)) {
-		const auto t = part.trimmed().toLower();
-		if (!t.isEmpty()) c.keywordFilterTerms << t;
-	}
-	c.lockdownWhitelistRaw = cfg.contains(u"lockdownWhitelistRaw"_q)
-		? cfg.value(u"lockdownWhitelistRaw"_q).toString().trimmed()
-		: u"MediaTok"_q;
-	c.lockdownWhitelistTerms.clear();
-	for (const auto &part : c.lockdownWhitelistRaw.split(QRegularExpression(u"[,;\\r\\n]+"_q), Qt::SkipEmptyParts)) {
-		const auto t = part.trimmed().toLower();
-		if (!t.isEmpty()) c.lockdownWhitelistTerms << t;
-	}
-	c.lockdownPausedUntilUnix = qint64(cfg.value(u"lockdownPausedUntilUnix"_q).toDouble(0.0));
-	c.bubbleLinkHex = cfg.value(u"bubbleLinkHex"_q).toString().trimmed();
-	if (!c.bubbleLinkHex.isEmpty() && QColor::isValidColorName(c.bubbleLinkHex)) {
-		c.bubbleLinkColor = QColor::fromString(c.bubbleLinkHex);
-	} else {
-		c.bubbleLinkColor = std::nullopt;
-	}
-	Ui::SetSyncMediaThumbRadiusWithBubble(c.syncMediaRadius);
-	Ui::SetCustomBubbleLinkColorOverride(c.bubbleLinkColor);
-	c.vipPeers.clear();
-	for (const auto &v : cfg.value(u"vipPeers"_q).toArray()) {
-		const auto id = int64(v.toInteger(0));
-		if (id != 0) {
-			c.vipPeers.insert(id);
-		}
-	}
-	c.readPushPeers.clear();
-	for (const auto &v : cfg.value(u"readPushPeers"_q).toArray()) {
-		const auto id = int64(v.toInteger(0));
-		if (id != 0) {
-			c.readPushPeers.insert(id);
-		}
-	}
-}
-
-[[nodiscard]] QJsonObject LoadWave26Config() {
-	auto obj = LoadJsonObj(Wave26ConfigPath());
-	if (!obj.contains(u"ollamaEndpoint"_q)) {
-		obj.insert(u"ollamaEndpoint"_q, u"http://127.0.0.1:11434"_q);
-	}
-	if (!obj.contains(u"ollamaModel"_q)) {
-		obj.insert(u"ollamaModel"_q, u"llama3.2"_q);
-	}
-	if (!obj.contains(u"ollamaLanOnly"_q)) {
-		obj.insert(u"ollamaLanOnly"_q, true);
-	}
-	ReloadFastCacheFromJson(obj);
-	return obj;
-}
-
-void SaveWave26Config(const QJsonObject &obj) {
-	SaveJsonObj(Wave26ConfigPath(), obj);
-	ReloadFastCacheFromJson(obj);
-}
-
-void EnsureFastCache() {
-	if (!FastCache().loaded) {
-		(void)LoadWave26Config();
-	}
 }
 
 [[nodiscard]] QJsonArray ToggleIdInJsonArray(const QJsonArray &arr, int64 id, bool *outEnabled = nullptr) {
