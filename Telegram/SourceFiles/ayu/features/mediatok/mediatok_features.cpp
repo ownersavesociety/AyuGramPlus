@@ -2480,7 +2480,7 @@ bool HandleOutgoingText(
 		return true;
 	}
 
-	if (cmd == u".tonpay"_q || cmd == u".tonkeeper"_q || cmd == u".xrocket"_q) {
+	if (cmd == u".tonpay"_q) {
 		const auto prefill = rest.trimmed();
 		controller->show(Box([=](not_null<Ui::GenericBox*> box) {
 			box->setTitle(rpl::single(u"Перевод TON (Tonkeeper / xRocket)"_q));

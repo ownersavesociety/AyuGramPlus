@@ -268,7 +268,20 @@ void ReloadFastCacheFromJson(const QJsonObject &cfg) {
 	}
 }
 
+QJsonObject &Wave26ConfigCacheObj() {
+	static QJsonObject cache;
+	return cache;
+}
+
+bool &Wave26ConfigCacheLoaded() {
+	static bool loaded = false;
+	return loaded;
+}
+
 [[nodiscard]] QJsonObject LoadWave26Config() {
+	if (Wave26ConfigCacheLoaded()) {
+		return Wave26ConfigCacheObj();
+	}
 	auto obj = LoadJsonObj(Wave26ConfigPath());
 	if (!obj.contains(u"ollamaEndpoint"_q)) {
 		obj.insert(u"ollamaEndpoint"_q, u"http://127.0.0.1:11434"_q);
@@ -279,13 +292,41 @@ void ReloadFastCacheFromJson(const QJsonObject &cfg) {
 	if (!obj.contains(u"ollamaLanOnly"_q)) {
 		obj.insert(u"ollamaLanOnly"_q, true);
 	}
+	Wave26ConfigCacheObj() = obj;
+	Wave26ConfigCacheLoaded() = true;
 	ReloadFastCacheFromJson(obj);
 	return obj;
 }
 
 void SaveWave26Config(const QJsonObject &obj) {
+	Wave26ConfigCacheObj() = obj;
+	Wave26ConfigCacheLoaded() = true;
 	SaveJsonObj(Wave26ConfigPath(), obj);
 	ReloadFastCacheFromJson(obj);
+}
+
+QJsonObject &TextSnippetsCacheObj() {
+	static QJsonObject cache;
+	return cache;
+}
+
+bool &TextSnippetsCacheLoaded() {
+	static bool loaded = false;
+	return loaded;
+}
+
+[[nodiscard]] QJsonObject LoadTextSnippetsCached() {
+	if (!TextSnippetsCacheLoaded()) {
+		TextSnippetsCacheObj() = LoadJsonObj(TextSnippetsPath());
+		TextSnippetsCacheLoaded() = true;
+	}
+	return TextSnippetsCacheObj();
+}
+
+void SaveTextSnippetsCached(const QJsonObject &obj) {
+	TextSnippetsCacheObj() = obj;
+	TextSnippetsCacheLoaded() = true;
+	SaveJsonObj(TextSnippetsPath(), obj);
 }
 
 void EnsureFastCache() {
@@ -3124,13 +3165,13 @@ void ProcessLiveMirrorIncoming(not_null<HistoryItem*> item) {
 
 // #1006 + #1007 Giveaway Autopilot
 void ProcessGiveawayIncoming(not_null<HistoryItem*> item) {
-	const auto cfg = LoadWave26Config();
-	if (!cfg.value(u"giveawayAutoJoin"_q).toBool(false)) {
-		return;
-	}
 	const auto media = item->media();
 	const auto gStart = media ? media->giveawayStart() : nullptr;
 	if (!gStart || gStart->untilDate <= base::unixtime::now()) {
+		return;
+	}
+	const auto cfg = LoadWave26Config();
+	if (!cfg.value(u"giveawayAutoJoin"_q).toBool(false)) {
 		return;
 	}
 	auto &session = item->history()->session();
@@ -3980,7 +4021,11 @@ void ShowSessionLockdownBox(not_null<Window::SessionController*> controller) {
 
 		box->addButton(tr::lng_settings_save(), [=] {
 			auto cfg = LoadWave26Config();
-			cfg.insert(u"autoLockdown777000"_q, autoCheck->checked());
+			const bool nextLock = autoCheck->checked();
+			if (nextLock && (!cfg.value(u"autoLockdown777000"_q).toBool(false) || cfg.value(u"lockdownEnabledAt"_q).toInteger(0) <= 0)) {
+				cfg.insert(u"lockdownEnabledAt"_q, qint64(QDateTime::currentSecsSinceEpoch()));
+			}
+			cfg.insert(u"autoLockdown777000"_q, nextLock);
 			cfg.insert(u"warnInviteRequestNeeded"_q, inviteWarnCheck->checked());
 			cfg.insert(u"lockdownWhitelistRaw"_q, whitelistField->getLastText().trimmed());
 			SaveWave26Config(cfg);
@@ -6063,11 +6108,11 @@ bool HandleWave26_27OutgoingText(
 		if (removed.isEmpty() && added.isEmpty() && leftWords == rightWords) {
 			diffText = u"✅ Тексты полностью идентичны."_q;
 		} else {
-			diffText = u"− Удалено (%1): %2\n\n+ Добавлено (%3): %4"_q
-				.arg(removed.size())
-				.arg(removed.isEmpty() ? u"—"_q : removed.join(' '))
-				.arg(added.size())
-				.arg(added.isEmpty() ? u"—"_q : added.join(' '));
+			diffText = u"− Удалено (%1): %2\n\n+ Добавлено (%3): %4"_q.arg(
+				QString::number(removed.size()),
+				removed.isEmpty() ? u"—"_q : removed.join(' '),
+				QString::number(added.size()),
+				added.isEmpty() ? u"—"_q : added.join(' '));
 		}
 		controller->show(Box([=](not_null<Ui::GenericBox*> box) {
 			box->setTitle(rpl::single(u"Сравнение текстов (.diff)"_q));
@@ -6145,7 +6190,7 @@ bool HandleWave26_27OutgoingText(
 				const auto val = body.mid(arrow + 2).trimmed();
 				if (!trig.isEmpty() && !val.isEmpty()) {
 					obj.insert(trig, val);
-					SaveJsonObj(TextSnippetsPath(), obj);
+					SaveTextSnippetsCached(obj);
 					controller->showToast(u"Сниппет «%1» сохранён"_q.arg(trig));
 					return true;
 				}
@@ -6155,7 +6200,7 @@ bool HandleWave26_27OutgoingText(
 			const auto trig = (sp >= 0 ? rest.mid(sp + 1).trimmed() : QString());
 			if (obj.contains(trig)) {
 				obj.remove(trig);
-				SaveJsonObj(TextSnippetsPath(), obj);
+				SaveTextSnippetsCached(obj);
 				controller->showToast(u"Сниппет «%1» удалён"_q.arg(trig));
 				return true;
 			}
@@ -6177,7 +6222,8 @@ bool HandleWave26_27OutgoingText(
 		return true;
 	}
 	if (cmd == u".diag"_q) {
-		const auto cfg = LoadJsonObj(Wave26ConfigPath());
+		EnsureFastCache();
+		const auto cfg = LoadWave26Config();
 		const qint64 nowSec = QDateTime::currentSecsSinceEpoch();
 		const qint64 lockStart = cfg.value(u"lockdownEnabledAt"_q).toInteger(0);
 		const qint64 ageHrs = (lockStart > 0) ? std::max<qint64>(0, (nowSec - lockStart) / 3600) : 0;
@@ -6303,9 +6349,10 @@ bool HandleWave26_27OutgoingText(
 		int trackerCount = 0;
 		auto itT = rxTrack.globalMatch(cleaned);
 		while (itT.hasNext()) { itT.next(); ++trackerCount; }
-		cleaned.replace(rxTrack, QString());
+		cleaned.replace(rxTrack, u"\\1"_q);
+		cleaned.replace(QRegularExpression(u"&{2,}"_q), u"&"_q);
 		cleaned.replace(u"?&"_q, u"?"_q);
-		cleaned.replace(QRegularExpression(u"\\?(?=\\s|$)"_q), QString());
+		cleaned.replace(QRegularExpression(u"[?&]+(?=\\s|$)"_q), QString());
 		if (auto *cb = QGuiApplication::clipboard()) cb->setText(cleaned);
 		const QString msg = u"Очищено и скопировано!\n• Скрытых/Bidi символов удалено: %1\n• Трекеров удалено: %2\n\n%3"_q
 			.arg(hiddenCount).arg(trackerCount).arg(cleaned);
@@ -6392,9 +6439,9 @@ bool HandleWave26_27OutgoingText(
 		return true;
 	}
 
-	// #3179 Auto-expand quick text snippet trigger before sending
+	// #3179 Auto-expand quick text snippet trigger before sending (in-memory cached)
 	if (!trimmed.startsWith('.')) {
-		const auto snipObj = LoadJsonObj(TextSnippetsPath());
+		const auto snipObj = LoadTextSnippetsCached();
 		if (snipObj.contains(trimmed)) {
 			const auto expanded = snipObj.value(trimmed).toString();
 			if (!expanded.isEmpty() && expanded != trimmed) {

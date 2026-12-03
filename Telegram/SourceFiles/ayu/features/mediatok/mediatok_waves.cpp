@@ -121,7 +121,20 @@ void SaveJsonFile(const QString &path, const QJsonObject &obj) {
 	}
 }
 
+QJsonObject &WavesConfigCacheObj() {
+	static QJsonObject cache;
+	return cache;
+}
+
+bool &WavesConfigCacheLoaded() {
+	static bool loaded = false;
+	return loaded;
+}
+
 QJsonObject LoadWavesConfig() {
+	if (WavesConfigCacheLoaded()) {
+		return WavesConfigCacheObj();
+	}
 	auto obj = LoadJsonFile(WavesConfigPath());
 	if (!obj.contains(u"macros"_q)) {
 		QJsonObject macros;
@@ -135,10 +148,14 @@ QJsonObject LoadWavesConfig() {
 	if (!obj.contains(u"spinTemplate"_q)) {
 		obj.insert(u"spinTemplate"_q, u"{Сильно|По делу|Топ}, {ждём продолжения|плюсую|чётко}!"_q);
 	}
+	WavesConfigCacheObj() = obj;
+	WavesConfigCacheLoaded() = true;
 	return obj;
 }
 
 void SaveWavesConfig(const QJsonObject &obj) {
+	WavesConfigCacheObj() = obj;
+	WavesConfigCacheLoaded() = true;
 	SaveJsonFile(WavesConfigPath(), obj);
 }
 
