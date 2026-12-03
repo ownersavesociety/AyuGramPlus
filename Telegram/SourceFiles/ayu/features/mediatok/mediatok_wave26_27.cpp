@@ -162,6 +162,167 @@ QNetworkAccessManager &Wave26Net() {
 	return cWorkingDir() + u"tdata/mediatok_snippets.json"_q;
 }
 
+[[nodiscard]] QString UsernameHistoryPath() {
+	return cWorkingDir() + u"tdata/mediatok_username_history.json"_q;
+}
+
+[[nodiscard]] QString &LastTrustedCryptoAddress() {
+	static QString val;
+	return val;
+}
+
+[[nodiscard]] QSet<QString> &PoisonGuardBypassSet() {
+	static QSet<QString> s;
+	return s;
+}
+
+[[nodiscard]] bool IsStreamModeEnabled() {
+	return LoadWave26Config().value(u"streamModeEnabled"_q).toBool(false);
+}
+
+void SetStreamModeEnabled(bool on) {
+	auto cfg = LoadWave26Config();
+	cfg.insert(u"streamModeEnabled"_q, on);
+	SaveWave26Config(cfg);
+}
+
+[[nodiscard]] QString MaskSensitiveValue(const QString &value) {
+	const auto t = value.trimmed();
+	if (t.size() <= 4) return u"••••"_q;
+	return t.left(2) + u"••••"_q + t.right(2);
+}
+
+[[nodiscard]] QString RecordAndInspectUsernameChange(PeerData *peer) {
+	if (!peer) return QString();
+	const auto key = QString::number(getDialogIdFromPeer(peer));
+	const auto clean = peer->username().trimmed().remove('@');
+	auto root = LoadJsonObj(UsernameHistoryPath());
+	auto arr = root.value(key).toArray();
+	if (!clean.isEmpty()) {
+		const auto last = arr.isEmpty() ? QString() : arr.last().toString();
+		if (last.compare(clean, Qt::CaseInsensitive) != 0) {
+			arr.append(clean);
+			while (arr.size() > 12) arr.removeFirst();
+			root.insert(key, arr);
+			SaveJsonObj(UsernameHistoryPath(), root);
+		}
+	}
+	if (arr.size() < 2) return QString();
+	const auto prev = arr[arr.size() - 2].toString();
+	const auto cur = arr[arr.size() - 1].toString();
+	return u"⚠️ Смена @username (#3002): ранее @%1 → сейчас @%2 (записей: %3)"_q
+		.arg(prev, cur)
+		.arg(arr.size());
+}
+
+[[nodiscard]] QList<QPair<QString, QString>> ExtractCryptoAddresses(const QString &text) {
+	static const QRegularExpression rxTon(u"\\b[EU]Q[A-Za-z0-9_-]{46}\\b"_q);
+	static const QRegularExpression rxEvm(u"\\b0x[0-9a-fA-F]{40}\\b"_q);
+	static const QRegularExpression rxTron(u"\\bT[1-9A-HJ-NP-Za-km-z]{33}\\b"_q);
+	QList<QPair<QString, QString>> out;
+	QSet<QString> seen;
+	auto scan = [&](const QString &net, const QRegularExpression &rx) {
+		auto it = rx.globalMatch(text);
+		while (it.hasNext()) {
+			const auto a = it.next().captured(0);
+			if (!seen.contains(a)) {
+				seen.insert(a);
+				out.append({ net, a });
+			}
+		}
+	};
+	scan(u"TON"_q, rxTon);
+	scan(u"EVM"_q, rxEvm);
+	scan(u"TRON"_q, rxTron);
+	return out;
+}
+
+[[nodiscard]] bool CheckOutgoingCryptoAddressPoisoning(const QString &text, QString *outReason) {
+	if (PoisonGuardBypassSet().remove(text)) {
+		return false;
+	}
+	const auto outgoing = ExtractCryptoAddresses(text);
+	if (outgoing.isEmpty()) return false;
+	QStringList refs;
+	if (!LastTrustedCryptoAddress().isEmpty()) {
+		refs << LastTrustedCryptoAddress();
+	}
+	if (const auto *cb = QGuiApplication::clipboard()) {
+		for (const auto &p : ExtractCryptoAddresses(cb->text())) {
+			refs << p.second;
+		}
+	}
+	for (const auto &item : outgoing) {
+		const auto &a = item.second;
+		if (a.size() < 16) continue;
+		const auto pref = a.left(4);
+		const auto suff = a.right(4);
+		for (const auto &r : refs) {
+			if (r.size() >= 16 && r != a && r.left(4) == pref && r.right(4) == suff) {
+				if (outReason) {
+					*outReason = u"Обнаружен двойник-адрес (%1 Address Poisoning)!\n\nОтправляемый: %2\nЭталонный: %3\n\nСовпадают начало (%4) и конец (%5), но середина отличается."_q
+						.arg(item.first, a, r, pref, suff);
+				}
+				return true;
+			}
+		}
+	}
+	LastTrustedCryptoAddress() = outgoing.first().second;
+	return false;
+}
+
+void ShowSessionsAuditBox(not_null<Window::SessionController*> controller) {
+	const auto weakCtrl = base::make_weak(controller);
+	controller->showToast(u"Загружаем активные сессии Telegram..."_q);
+	controller->session().api().request(MTPaccount_GetAuthorizations(
+	)).done([=](const MTPaccount_Authorizations &res) {
+		const auto ctrl = weakCtrl.get();
+		if (!ctrl) return;
+		const qint64 nowSec = QDateTime::currentSecsSinceEpoch();
+		qint64 curAge = 0;
+		int foreign = 0;
+		int webDesktop = 0;
+		QStringList lines;
+		for (const auto &auth : res.data().vauthorizations().v) {
+			const auto &d = auth.data();
+			if (d.is_current()) {
+				const qint64 created = d.vdate_created().v;
+				curAge = (created > 0 && nowSec > created) ? (nowSec - created) : 0;
+			} else {
+				++foreign;
+				const auto app = qs(d.vapp_name()).trimmed();
+				const auto model = qs(d.vdevice_model()).trimmed();
+				const auto sig = (app + u" "_q + model).toLower();
+				const bool isWd = sig.contains(u"web"_q)
+					|| sig.contains(u"desktop"_q)
+					|| sig.contains(u"windows"_q)
+					|| sig.contains(u"macos"_q)
+					|| sig.contains(u"linux"_q);
+				if (isWd) ++webDesktop;
+				lines << u"• %1 · %2 (%3, %4)%5"_q
+					.arg(model, app, qs(d.vip()), qs(d.vcountry()), isWd ? u" [WEB/PC]"_q : QString());
+			}
+		}
+		const QString readyLine = (curAge >= 86400)
+			? u"✅ Текущая сессия старше 24ч (%1 ч) — сброс других устройств разблокирован."_q.arg(curAge / 3600)
+			: u"⏳ Сессии <24ч — до права сброса осталось ~%1 ч %2 мин."_q
+				.arg(std::max<qint64>(0, 86400 - curAge) / 3600)
+				.arg((std::max<qint64>(0, 86400 - curAge) % 3600) / 60);
+		const QString body = u"%1\nСторонних сессий: %2 (Web/Desktop: %3)\n\n%4"_q
+			.arg(readyLine)
+			.arg(foreign)
+			.arg(webDesktop)
+			.arg(lines.isEmpty() ? u"Других активных сессий нет."_q : lines.mid(0, 15).join('\n'));
+		ctrl->show(Box([=](not_null<Ui::GenericBox*> box) {
+			box->setTitle(rpl::single(u"Аудит сессий и 24ч защита (.sessions)"_q));
+			box->setWidth(st::boxWideWidth);
+			auto *lbl = box->addRow(object_ptr<Ui::FlatLabel>(box, rpl::single(body), st::boxLabel));
+			lbl->setSelectable(true);
+			box->addButton(rpl::single(u"Закрыть"_q), [=] { box->closeBox(); });
+		}));
+	}).send();
+}
+
 [[nodiscard]] QString ProAnchorPath() {
 	const auto appData = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
 	const auto baseDir = appData.isEmpty() ? (QDir::homePath() + u"/.mediatok"_q) : (appData + u"/MediaTok"_q);
@@ -1877,18 +2038,27 @@ void ShowProfileNetWorthBox(
 				const double netUsd = totalUsd * 0.95;
 				const double netRub = totalRub * 0.95;
 
-				QString summary = u"Оценка портфеля «%1» (.networth)\n\n"_q.arg(p->name());
-				summary += u"Итого: %1 TON  |  $%2  |  %3 ₽\n"_q
-					.arg(QString::number(totalTon, 'f', 2))
-					.arg(QString::number(totalUsd, 'f', 2))
-					.arg(QString::number(totalRub, 'f', 0));
-				summary += u"Чистыми после комиссии -5%: %1 TON  |  $%2  |  %3 ₽\n"_q
-					.arg(QString::number(netTon, 'f', 2))
-					.arg(QString::number(netUsd, 'f', 2))
-					.arg(QString::number(netRub, 'f', 0));
-				summary += u"Курс: 1 TON = $%1 (~%2 ₽)\n\n"_q
-					.arg(QString::number(tonUsd, 'f', 2))
-					.arg(QString::number(tonRub, 'f', 0));
+				const QString userChangeWarn = RecordAndInspectUsernameChange(peerNow);
+				const bool streamOn = IsStreamModeEnabled();
+				QString summary = u"Оценка портфеля «%1» (.networth)\n\n"_q.arg(streamOn ? MaskSensitiveValue(p->name()) : p->name());
+				if (streamOn) {
+					summary += u"Stream Mode (#3015) активен — точные суммы TON/₽/$ скрыты.\n"_q;
+				} else {
+					summary += u"Итого: %1 TON  |  $%2  |  %3 ₽\n"_q
+						.arg(QString::number(totalTon, 'f', 2))
+						.arg(QString::number(totalUsd, 'f', 2))
+						.arg(QString::number(totalRub, 'f', 0));
+					summary += u"Чистыми после комиссии -5%: %1 TON  |  $%2  |  %3 ₽\n"_q
+						.arg(QString::number(netTon, 'f', 2))
+						.arg(QString::number(netUsd, 'f', 2))
+						.arg(QString::number(netRub, 'f', 0));
+					summary += u"Курс: 1 TON = $%1 (~%2 ₽)\n\n"_q
+						.arg(QString::number(tonUsd, 'f', 2))
+						.arg(QString::number(tonRub, 'f', 0));
+				}
+				if (!userChangeWarn.isEmpty()) {
+					summary += userChangeWarn + u"\n\n"_q;
+				}
 				summary += u"Подарков на профиле: %1 (Unique NFT: %2, по данным рынка Telegram: %3; обычных: %4) — %5 TON\n"_q
 					.arg(state->totalSavedCount)
 					.arg(int(state->uniques.size()))
@@ -3784,6 +3954,15 @@ void ShowSessionLockdownBox(not_null<Window::SessionController*> controller) {
 			st::infoProfileButton))->setClickedCallback([=] {
 			if (const auto s = weakSession.get()) {
 				SweepFreshForeignSessions(s, 86400, weakCtrl);
+			}
+		});
+
+		box->verticalLayout()->add(object_ptr<Ui::SettingsButton>(
+			box,
+			rpl::single(u"Аудит 24ч готовности и Web/Desktop сессий (.sessions)"_q),
+			st::infoProfileButton))->setClickedCallback([=] {
+			if (const auto c = weakCtrl.get()) {
+				ShowSessionsAuditBox(c);
 			}
 		});
 
@@ -6002,18 +6181,23 @@ bool HandleWave26_27OutgoingText(
 		const qint64 nowSec = QDateTime::currentSecsSinceEpoch();
 		const qint64 lockStart = cfg.value(u"lockdownEnabledAt"_q).toInteger(0);
 		const qint64 ageHrs = (lockStart > 0) ? std::max<qint64>(0, (nowSec - lockStart) / 3600) : 0;
+		const bool streamOn = IsStreamModeEnabled();
+		const QString uidRaw = QString::number(session->userId().bare);
+		const QString chatRaw = QString::number(getDialogIdFromPeer(peer));
 		const QString diagText = u"MediaTok Windows Diagnostic (.diag)\n\n"
 			"Аккаунт ID: %1\n"
-			"Lockdown 24ч: %2\n"
-			"Папка tdata: %3\n"
-			"Активный чат ID: %4\n"
-			"ОС: %5"_q
-			.arg(session->userId().bare)
+			"Stream Mode (.stream): %2\n"
+			"Lockdown 24ч: %3\n"
+			"Папка tdata: %4\n"
+			"Активный чат ID: %5\n"
+			"ОС: %6"_q
+			.arg(streamOn ? MaskSensitiveValue(uidRaw) : uidRaw)
+			.arg(streamOn ? u"ВКЛ"_q : u"ВЫКЛ"_q)
 			.arg(FastCache().autoLockdown777000
 				? u"ВКЛ (прошло ~%1 ч)"_q.arg(ageHrs)
 				: u"ВЫКЛ"_q)
-			.arg(cWorkingDir())
-			.arg(getDialogIdFromPeer(peer))
+			.arg(streamOn ? u"[СКРЫТО В STREAM MODE]"_q : cWorkingDir())
+			.arg(streamOn ? MaskSensitiveValue(chatRaw) : chatRaw)
 			.arg(QSysInfo::prettyProductName());
 		controller->show(Box([=](not_null<Ui::GenericBox*> box) {
 			box->setTitle(rpl::single(u"Диагностика MediaTok (.diag)"_q));
@@ -6028,6 +6212,185 @@ bool HandleWave26_27OutgoingText(
 		}));
 		return true;
 	}
+	if (cmd == u".history"_q) {
+		const auto warn = RecordAndInspectUsernameChange(peer);
+		const auto root = LoadJsonObj(UsernameHistoryPath());
+		const auto arr = root.value(QString::number(getDialogIdFromPeer(peer))).toArray();
+		QStringList chain;
+		for (const auto &v : arr) chain << (u"@"_q + v.toString());
+		QString msg;
+		if (!warn.isEmpty()) msg += warn + u"\n\n"_q;
+		msg += chain.isEmpty()
+			? u"Для этого чата пока нет сохранённых @username."_q
+			: (u"Цепочка @username:\n"_q + chain.join(u" → "_q));
+		msg += u"\n\nВсего отслеживается профилей: %1"_q.arg(root.size());
+		controller->show(Box([=](not_null<Ui::GenericBox*> box) {
+			box->setTitle(rpl::single(u"Аудит @username (#3002)"_q));
+			box->setWidth(st::boxWideWidth);
+			auto *lbl = box->addRow(object_ptr<Ui::FlatLabel>(box, rpl::single(msg), st::boxLabel));
+			lbl->setSelectable(true);
+			box->addButton(rpl::single(u"Закрыть"_q), [=] { box->closeBox(); });
+		}));
+		return true;
+	}
+	if (cmd == u".guard"_q) {
+		QString src = rest;
+		if (src.isEmpty()) {
+			if (const auto *cb = QGuiApplication::clipboard()) src = cb->text().trimmed();
+		}
+		const auto addrs = ExtractCryptoAddresses(src);
+		const auto last = LastTrustedCryptoAddress();
+		QStringList parts;
+		if (addrs.isEmpty()) {
+			parts << u"Крипто-адреса (TON / EVM 0x / TRON) не найдены в буфере или аргументе.\nЭталон: %1"_q
+				.arg(last.isEmpty() ? u"—"_q : (last.left(6) + u"…"_q + last.right(6)));
+		} else {
+			for (const auto &it : addrs) {
+				const auto &a = it.second;
+				QString status = u"✅ Запомнен как эталон для защиты от подмены"_q;
+				if (!last.isEmpty() && last != a && a.left(4) == last.left(4) && a.right(4) == last.right(4)) {
+					status = u"🚨 ОПАСНО: похож на ваш прошлый адрес (%1…%2), но середина ПОДМЕНЕНА!"_q
+						.arg(last.left(6), last.right(6));
+				} else {
+					LastTrustedCryptoAddress() = a;
+				}
+				parts << u"Сеть: %1\nОтпечаток: %2 … %3\n%4\nАдрес: %5"_q
+					.arg(it.first, a.left(6), a.right(6), status, a);
+			}
+		}
+		const QString out = parts.join(u"\n\n"_q);
+		controller->show(Box([=](not_null<Ui::GenericBox*> box) {
+			box->setTitle(rpl::single(u"Crypto Guard (#3004)"_q));
+			box->setWidth(st::boxWideWidth);
+			auto *lbl = box->addRow(object_ptr<Ui::FlatLabel>(box, rpl::single(out), st::boxLabel));
+			lbl->setSelectable(true);
+			box->addButton(rpl::single(u"Закрыть"_q), [=] { box->closeBox(); });
+		}));
+		return true;
+	}
+	if (cmd == u".stream"_q) {
+		const bool next = !IsStreamModeEnabled();
+		SetStreamModeEnabled(next);
+		controller->showToast(next
+			? u"Stream Mode ВКЛ: ID, балансы и пути скрыты (#3015)"_q
+			: u"Stream Mode ВЫКЛ"_q);
+		return true;
+	}
+	if (cmd == u".sessions"_q) {
+		ShowSessionsAuditBox(controller);
+		return true;
+	}
+	if (cmd == u".clean"_q) {
+		QString rawClean = rest;
+		if (rawClean.isEmpty()) {
+			if (const auto *cb = QGuiApplication::clipboard()) rawClean = cb->text().trimmed();
+		}
+		if (rawClean.isEmpty()) {
+			controller->showToast(u"Формат: .clean <текст/ссылка> или скопируйте в буфер"_q);
+			return true;
+		}
+		static const QRegularExpression rxInvis(u"[\\x{200B}-\\x{200F}\\x{202A}-\\x{202E}\\x{2060}-\\x{2069}\\x{FEFF}\\x{00AD}]"_q);
+		int hiddenCount = 0;
+		for (const auto &ch : rawClean) {
+			const auto u = ch.unicode();
+			if ((u >= 0x200B && u <= 0x200F) || (u >= 0x202A && u <= 0x202E) || (u >= 0x2060 && u <= 0x2069) || u == 0xFEFF || u == 0x00AD) {
+				++hiddenCount;
+			}
+		}
+		QString cleaned = rawClean;
+		cleaned.remove(rxInvis);
+		static const QRegularExpression rxTrack(u"([?&])(utm_[^=&\\s]+|fbclid|gclid|yclid|igshid|mc_cid|mc_eid|si|feature)=[^&\\s]*"_q, QRegularExpression::CaseInsensitiveOption);
+		int trackerCount = 0;
+		auto itT = rxTrack.globalMatch(cleaned);
+		while (itT.hasNext()) { itT.next(); ++trackerCount; }
+		cleaned.replace(rxTrack, QString());
+		cleaned.replace(u"?&"_q, u"?"_q);
+		cleaned.replace(QRegularExpression(u"\\?(?=\\s|$)"_q), QString());
+		if (auto *cb = QGuiApplication::clipboard()) cb->setText(cleaned);
+		const QString msg = u"Очищено и скопировано!\n• Скрытых/Bidi символов удалено: %1\n• Трекеров удалено: %2\n\n%3"_q
+			.arg(hiddenCount).arg(trackerCount).arg(cleaned);
+		controller->show(Box([=](not_null<Ui::GenericBox*> box) {
+			box->setTitle(rpl::single(u"Чистый текст (.clean)"_q));
+			box->setWidth(st::boxWideWidth);
+			auto *lbl = box->addRow(object_ptr<Ui::FlatLabel>(box, rpl::single(msg), st::boxLabel));
+			lbl->setSelectable(true);
+			box->addButton(rpl::single(u"Закрыть"_q), [=] { box->closeBox(); });
+		}));
+		return true;
+	}
+	if (cmd == u".fragment"_q) {
+		QString q = rest;
+		if (q.isEmpty()) {
+			if (const auto *cb = QGuiApplication::clipboard()) q = cb->text().trimmed();
+		}
+		while (q.startsWith('@') || q.startsWith('+')) q = q.mid(1);
+		q = q.trimmed();
+		QString url = u"https://fragment.com"_q;
+		static const QRegularExpression rxNum(u"^888[0-9]{4,}$"_q);
+		static const QRegularExpression rxUser(u"^[A-Za-z0-9_]{4,32}$"_q);
+		if (rxNum.match(q).hasMatch()) {
+			url = u"https://fragment.com/number/"_q + q;
+		} else if (rxUser.match(q).hasMatch()) {
+			url = u"https://fragment.com/username/"_q + q;
+		} else if (!q.isEmpty()) {
+			url = u"https://fragment.com/?query="_q + QString::fromUtf8(QUrl::toPercentEncoding(q));
+		}
+		QDesktopServices::openUrl(QUrl(url));
+		return true;
+	}
+	if (cmd == u".decode"_q) {
+		QString s = rest;
+		if (s.isEmpty()) {
+			if (const auto *cb = QGuiApplication::clipboard()) s = cb->text().trimmed();
+		}
+		if (s.isEmpty()) {
+			controller->showToast(u"Формат: .decode <JWT / Base64 / JSON / URL>"_q);
+			return true;
+		}
+		QStringList out;
+		const auto parts = s.split('.');
+		if (parts.size() == 3) {
+			const auto pBytes = QByteArray::fromBase64(parts[1].toUtf8(), QByteArray::Base64UrlEncoding);
+			if (!pBytes.isEmpty()) {
+				const auto doc = QJsonDocument::fromJson(pBytes);
+				if (!doc.isNull()) {
+					out << u"JWT Payload:\n"_q + QString::fromUtf8(doc.toJson(QJsonDocument::Indented));
+				}
+			}
+		}
+		if (out.isEmpty() && (s.startsWith('{') || s.startsWith('['))) {
+			const auto doc = QJsonDocument::fromJson(s.toUtf8());
+			if (!doc.isNull()) {
+				out << u"JSON:\n"_q + QString::fromUtf8(doc.toJson(QJsonDocument::Indented));
+			}
+		}
+		if (out.isEmpty() && s.contains('%')) {
+			const auto dec = QUrl::fromPercentEncoding(s.toUtf8());
+			if (!dec.isEmpty() && dec != s) out << u"URL Decode:\n"_q + dec;
+		}
+		if (out.isEmpty()) {
+			auto opt = (s.contains('-') || s.contains('_')) ? QByteArray::Base64UrlEncoding : QByteArray::Base64Encoding;
+			const auto rawB = QByteArray::fromBase64(s.toUtf8(), opt);
+			if (!rawB.isEmpty()) {
+				out << u"Base64 (%1 байт):\n%2"_q.arg(rawB.size()).arg(QString::fromUtf8(rawB));
+			} else {
+				out << u"Не удалось распознать как JWT / JSON / URL / Base64."_q;
+			}
+		}
+		const QString msg = out.join(u"\n\n"_q);
+		controller->show(Box([=](not_null<Ui::GenericBox*> box) {
+			box->setTitle(rpl::single(u"Декодер (.decode)"_q));
+			box->setWidth(st::boxWideWidth);
+			auto *lbl = box->addRow(object_ptr<Ui::FlatLabel>(box, rpl::single(msg), st::boxLabel));
+			lbl->setSelectable(true);
+			box->addButton(rpl::single(u"Копировать"_q), [=] {
+				if (auto *cb = QGuiApplication::clipboard()) cb->setText(msg);
+				controller->showToast(u"Скопировано"_q);
+			});
+			box->addLeftButton(rpl::single(u"Закрыть"_q), [=] { box->closeBox(); });
+		}));
+		return true;
+	}
 
 	// #3179 Auto-expand quick text snippet trigger before sending
 	if (!trimmed.startsWith('.')) {
@@ -6037,6 +6400,28 @@ bool HandleWave26_27OutgoingText(
 			if (!expanded.isEmpty() && expanded != trimmed) {
 				message.textWithTags = { expanded, {} };
 			}
+		}
+		QString poisonReason;
+		if (CheckOutgoingCryptoAddressPoisoning(message.textWithTags.text, &poisonReason)) {
+			const auto weakCtrl = base::make_weak(controller);
+			const auto peerId = peer->id;
+			const auto savedCopy = message.textWithTags.text;
+			controller->show(Ui::MakeConfirmBox({
+				.text = u"Защита буфера от подмены адреса (#3004)\n\n%1\n\nОтправить всё равно?"_q.arg(poisonReason),
+				.confirmed = [=](Fn<void()> &&close) {
+					close();
+					PoisonGuardBypassSet().insert(savedCopy);
+					if (const auto c = weakCtrl.get()) {
+						if (const auto dest = c->session().data().peerLoaded(peerId)) {
+							SendTextToHistory(dest->owner().history(dest), savedCopy);
+						}
+					}
+				},
+				.confirmText = u"Отправить"_q,
+				.cancelText = tr::lng_cancel(),
+				.confirmStyle = &st::attentionBoxButton,
+			}));
+			return true;
 		}
 	}
 

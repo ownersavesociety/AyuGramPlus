@@ -317,6 +317,26 @@ void AboutRatingBox(
 		style::al_top
 	)->setTryMakeSimilarLines(true);
 
+	auto remainingText = state->data.value(
+	) | rpl::map([=](Counters cur) {
+		if (cur.level >= 0 && cur.nextLevelStars > cur.stars) {
+			const auto rem = std::max<int64>(0, int64(cur.nextLevelStars) - int64(cur.stars));
+			return u"До уровня %1: ещё %2 ★"_q
+				.arg(cur.level + 1)
+				.arg(Lang::FormatCountDecimal(rem));
+		}
+		return QString();
+	});
+	box->addRow(
+		object_ptr<FlatLabel>(
+			box,
+			std::move(remainingText),
+			st::boostTextPending),
+		(st::boxRowPadding
+			+ QMargins(0, 0, 0, st::boostBottomSkip)),
+		style::al_top
+	)->setTryMakeSimilarLines(true);
+
 	auto helper = Text::CustomEmojiHelper();
 	const auto makeBadge = [&](
 			const QString &text,
