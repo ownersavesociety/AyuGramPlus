@@ -141,15 +141,25 @@ struct PhishingExtractedLink {
 	if (schemePos >= 0) {
 		s = s.mid(schemePos + 3);
 	}
-	const int atPos = s.lastIndexOf('@');
-	if (atPos >= 0) {
-		s = s.mid(atPos + 1);
-	}
-	for (const QChar sep : { QChar('/'), QChar('?'), QChar('#'), QChar(':') }) {
+	for (const QChar sep : { QChar('/'), QChar('?'), QChar('#') }) {
 		const int idx = s.indexOf(sep);
 		if (idx >= 0) {
 			s = s.left(idx);
 		}
+	}
+	const int atPos = s.lastIndexOf('@');
+	if (atPos >= 0) {
+		s = s.mid(atPos + 1);
+	}
+	if (s.startsWith('[')) {
+		const int closeBracket = s.indexOf(']');
+		if (closeBracket > 1) {
+			return s.mid(1, closeBracket - 1);
+		}
+	}
+	const int colonIdx = s.indexOf(':');
+	if (colonIdx >= 0) {
+		s = s.left(colonIdx);
 	}
 	return s;
 }
@@ -231,7 +241,10 @@ struct PhishingExtractedLink {
 		u"fortnitechat.site"_q, u"fortnight.space"_q, u"freegiftcards.co"_q,
 		u"spottyfly.com"_q, u"maper.info"_q, u"wl.gl"_q, u"ed.tc"_q, u"bc.ax"_q,
 	};
-	const QString h = host.toLower();
+	QString h = host.toLower().trimmed();
+	while (h.endsWith('.')) {
+		h.chop(1);
+	}
 	for (const auto &lg : kLoggers) {
 		if (h == lg || h.endsWith(u"."_q + lg)) {
 			return lg;

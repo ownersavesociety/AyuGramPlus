@@ -135,9 +135,15 @@ void ProcessSamples(short *samples, int count, int sampleRate, State &state) {
 			break;
 		}
 
-		const float dc = out - state.dcPrevIn + 0.995f * state.dcPrevOut;
-		state.dcPrevIn = out;
-		state.dcPrevOut = dc;
+		float dc = out - state.dcPrevIn + 0.995f * state.dcPrevOut;
+		if (!std::isfinite(dc)) {
+			state.dcPrevIn = 0.0f;
+			state.dcPrevOut = 0.0f;
+			dc = 0.0f;
+		} else {
+			state.dcPrevIn = out;
+			state.dcPrevOut = dc;
+		}
 
 		const float clamped = std::clamp(dc, -0.999f, 0.999f);
 		samples[i] = static_cast<short>(clamped * 32767.0f);
