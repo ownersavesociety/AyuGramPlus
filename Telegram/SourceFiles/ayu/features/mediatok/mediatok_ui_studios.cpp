@@ -1398,8 +1398,8 @@ std::optional<int64> ParseDurationMs(const QString &raw) {
 	if (!std::isfinite(rawMs)) {
 		return std::nullopt;
 	}
-	const int64 ms = static_cast<int64>(std::llround(rawMs));
-	return std::clamp<int64>(ms, 50, 604800000);
+	const double clampedMs = std::clamp(rawMs, 50.0, 604800000.0);
+	return static_cast<int64>(std::llround(clampedMs));
 }
 
 QString FormatDurationMs(int64 ms) {
@@ -1571,7 +1571,7 @@ void ShowAutoDeleteTimerBox(
 			rawNum.replace(',', '.');
 			bool ok = false;
 			const double num = rawNum.toDouble(&ok);
-			if (!ok || num <= 0.0) {
+			if (!ok || !std::isfinite(num) || num <= 0.0) {
 				if (const auto ctrl = weakCtrl.get()) {
 					ctrl->showToast(u"Введите положительное число"_q);
 				}
@@ -1579,10 +1579,9 @@ void ShowAutoDeleteTimerBox(
 			}
 			const int u = unitGroup->current();
 			const double mult = (u == 0) ? 1.0 : (u == 1) ? 1000.0 : (u == 2) ? 60000.0 : 3600000.0;
-			const int64 ms = std::clamp<int64>(
-				static_cast<int64>(std::llround(num * mult)),
-				50,
-				604800000);
+			const double rawMs = num * mult;
+			const double clampedMs = std::isfinite(rawMs) ? std::clamp(rawMs, 50.0, 604800000.0) : 604800000.0;
+			const int64 ms = static_cast<int64>(std::llround(clampedMs));
 			SetAutoDeleteOutgoingMs(did, ms);
 			if (const auto ctrl = weakCtrl.get()) {
 				ctrl->showToast(u"Таймер автоудаления задан: %1"_q.arg(FormatDurationMs(ms)));

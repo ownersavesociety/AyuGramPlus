@@ -335,8 +335,17 @@ void LaunchSteamOpenIdLogin(
 			if (*handled) {
 				return;
 			}
-			reqBuf->append(sock->readAll());
-			if (!reqBuf->contains("\r\n\r\n") && reqBuf->size() < 16384) {
+			const qint64 remaining = 16384 - reqBuf->size();
+			if (remaining > 0) {
+				reqBuf->append(sock->read(remaining));
+			}
+			if (!reqBuf->contains("\r\n\r\n")) {
+				if (reqBuf->size() < 16384) {
+					return;
+				}
+				*handled = true;
+				sock->write("HTTP/1.1 413 Payload Too Large\r\nConnection: close\r\n\r\n");
+				sock->disconnectFromHost();
 				return;
 			}
 			*handled = true;
@@ -356,8 +365,11 @@ void LaunchSteamOpenIdLogin(
 				return;
 			}
 			const auto opEndpoint = query.queryItemValue(u"openid.op_endpoint"_q, QUrl::FullyDecoded);
+			const auto respReturnTo = query.queryItemValue(u"openid.return_to"_q, QUrl::FullyDecoded);
 			const auto claimed = query.queryItemValue(u"openid.claimed_id"_q, QUrl::FullyDecoded);
-			const auto steamId64 = claimed.section('/', -1);
+			static const QRegularExpression kSteamClaimedRe(u"^https?://steamcommunity\\.com/openid/id/([0-9]{17,20})$"_q);
+			const auto claimedMatch = kSteamClaimedRe.match(claimed);
+			const auto steamId64 = claimedMatch.hasMatch() ? claimedMatch.captured(1) : QString();
 
 			const QByteArray html =
 				"HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nConnection: close\r\n\r\n"
@@ -368,23 +380,16 @@ void LaunchSteamOpenIdLogin(
 			server->close();
 			server->deleteLater();
 
-			if (opEndpoint != u"https://steamcommunity.com/openid/login"_q) {
+			if (opEndpoint != u"https://steamcommunity.com/openid/login"_q || respReturnTo != returnTo) {
 				if (const auto ctrl = weakCtrl.get()) {
-					ctrl->showToast(u"Неверный OpenID endpoint от Steam"_q);
+					ctrl->showToast(u"Неверный OpenID ответ от Steam"_q);
 				}
 				return;
 			}
 
-			bool allDigits = !steamId64.isEmpty();
-			for (const auto ch : steamId64) {
-				if (!ch.isDigit()) {
-					allDigits = false;
-					break;
-				}
-			}
-			if (!allDigits) {
+			if (steamId64.isEmpty()) {
 				if (const auto ctrl = weakCtrl.get()) {
-					ctrl->showToast(u"Steam не вернул идентификатор аккаунта"_q);
+					ctrl->showToast(u"Steam не вернул корректный идентификатор аккаунта"_q);
 				}
 				return;
 			}
@@ -399,6 +404,7 @@ void LaunchSteamOpenIdLogin(
 			verifyQuery.addQueryItem(u"openid.mode"_q, u"check_authentication"_q);
 			QNetworkRequest vReq{ QUrl(u"https://steamcommunity.com/openid/login"_q) };
 			vReq.setHeader(QNetworkRequest::ContentTypeHeader, u"application/x-www-form-urlencoded"_q);
+			vReq.setTransferTimeout(20000);
 			QPointer<QNetworkReply> vReply = WavesNet().post(vReq, verifyQuery.toString(QUrl::FullyEncoded).toUtf8());
 			auto *vTimer = new QTimer(vReply);
 			vTimer->setSingleShot(true);
@@ -411,10 +417,21 @@ void LaunchSteamOpenIdLogin(
 				if (!vReply) {
 					return;
 				}
-				vReply->deleteLater();
+				const int httpStatus = vReply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+				const auto err = vReply->error();
 				const auto body = QString::fromUtf8(vReply->readAll());
+				vReply->deleteLater();
 				const auto ctrl = weakCtrl.get();
-				if (body.contains(u"is_valid:true"_q)) {
+				bool isValid = false;
+				if (err == QNetworkReply::NoError && httpStatus == 200) {
+					for (const auto &line : body.split('\n')) {
+						if (line.trimmed() == u"is_valid:true"_q) {
+							isValid = true;
+							break;
+						}
+					}
+				}
+				if (isValid) {
 					auto allInt = LoadJsonFile(IntegrationsPath());
 					auto peerInt = allInt.value(QString::number(selfDialogId)).toObject();
 					const auto profileUrl = u"https://steamcommunity.com/profiles/%1"_q.arg(steamId64);
