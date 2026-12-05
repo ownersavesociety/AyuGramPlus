@@ -1085,7 +1085,8 @@ void ShowPhishingInspectorBox(
 		if (!state->tonAddress.isEmpty()) {
 			const auto tonAddr = state->tonAddress;
 			box->addButton(rpl::single(u"Tonviewer"_q), [=] {
-				QDesktopServices::openUrl(QUrl(u"https://tonviewer.com/%1"_q.arg(tonAddr)));
+				QDesktopServices::openUrl(QUrl(u"https://tonviewer.com/%1"_q.arg(
+					QString::fromUtf8(QUrl::toPercentEncoding(tonAddr)))));
 			});
 		}
 		box->addButton(rpl::single(u"Копировать отчёт"_q), [=] {

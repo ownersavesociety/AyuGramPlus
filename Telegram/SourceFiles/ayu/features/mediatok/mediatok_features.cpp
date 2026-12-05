@@ -852,6 +852,14 @@ void RunYtDlpDownload(
 		}
 	};
 
+	const auto safeUrl = opts.url.trimmed();
+	const auto lowUrl = safeUrl.toLower();
+	if ((!lowUrl.startsWith(u"http://"_q) && !lowUrl.startsWith(u"https://"_q))
+		|| safeUrl.contains('\r') || safeUrl.contains('\n')) {
+		showErrorOrFallback(u"Поддерживаются только ссылки http:// или https://"_q);
+		return;
+	}
+
 	const bool hasSection = !opts.ytdlpSection.isEmpty();
 	const bool hasSpeed = (std::abs(opts.speed - 1.0) > 0.02);
 
@@ -872,9 +880,9 @@ void RunYtDlpDownload(
 
 		if (mode == MediaOutputMode::AudioMp3 && !hasSpeed) {
 			args << u"-x"_q << u"--audio-format"_q << u"mp3"_q << u"--audio-quality"_q << u"0"_q
-				<< u"-o"_q << u"audio.%(ext)s"_q << opts.url;
+				<< u"-o"_q << u"audio.%(ext)s"_q << u"--"_q << safeUrl;
 		} else if (mode == MediaOutputMode::AudioMp3 || mode == MediaOutputMode::VoiceOgg) {
-			args << u"-f"_q << u"ba/b"_q << u"-o"_q << u"media.%(ext)s"_q << opts.url;
+			args << u"-f"_q << u"ba/b"_q << u"-o"_q << u"media.%(ext)s"_q << u"--"_q << safeUrl;
 		} else {
 			if (!ffmpegExe.isEmpty()) {
 				args << u"-f"_q << u"bv*[vcodec^=avc1][filesize<1900M]+ba[ext=m4a]/b[ext=mp4]/b"_q
@@ -882,7 +890,7 @@ void RunYtDlpDownload(
 			} else {
 				args << u"-f"_q << u"best[ext=mp4][vcodec!=none][acodec!=none]/best[ext=mp4]/best"_q;
 			}
-			args << u"-o"_q << u"video.%(ext)s"_q << opts.url;
+			args << u"-o"_q << u"video.%(ext)s"_q << u"--"_q << safeUrl;
 		}
 
 		int code = -1;

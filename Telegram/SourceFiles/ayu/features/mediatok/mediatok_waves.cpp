@@ -908,7 +908,8 @@ void RunOnlineRealEsrganMirror(
 			if (const auto s = weakCtrl.get()) {
 				s->showToast(u"Нейросеть %1 обрабатывает %2x..."_q.arg(mirror.name).arg(factor));
 			}
-			QNetworkRequest pollReq{ QUrl(mirror.baseUrl + mirror.callPath + u"/"_q + eventId) };
+			const auto safeEventId = QString::fromUtf8(QUrl::toPercentEncoding(eventId));
+			QNetworkRequest pollReq{ QUrl(mirror.baseUrl + mirror.callPath + u"/"_q + safeEventId) };
 			pollReq.setHeader(QNetworkRequest::UserAgentHeader, u"MediaTok/1.0"_q);
 			QPointer<QNetworkReply> pollReply = WavesNet().get(pollReq);
 			AttachReplyTimeout(pollReply, 60000);
@@ -942,7 +943,12 @@ void RunOnlineRealEsrganMirror(
 						.arg(resultImg.width())
 						.arg(resultImg.height())
 						.arg(QDateTime::currentSecsSinceEpoch());
-					resultImg.save(outPath, "PNG");
+					if (!resultImg.save(outPath, "PNG")) {
+						if (const auto s = weakCtrl.get()) {
+							s->showToast(u"Не удалось сохранить PNG на диск"_q);
+						}
+						return;
+					}
 					QDesktopServices::openUrl(QUrl::fromLocalFile(outPath));
 					if (const auto s = weakCtrl.get()) {
 						s->showToast(u"Готово (%1x%2 PNG сохранено и открыто)"_q

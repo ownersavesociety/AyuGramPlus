@@ -1428,6 +1428,7 @@ void ShowMediaTokProHubBox(
 			beat.insert(u"ts"_q, now);
 			QNetworkRequest postReq(QUrl(u"https://ntfy.sh/mt_online_v1"_q));
 			postReq.setHeader(QNetworkRequest::ContentTypeHeader, u"application/json"_q);
+			postReq.setTransferTimeout(5000);
 			QPointer<QNetworkReply> pr = Wave26Net().post(postReq, QJsonDocument(beat).toJson(QJsonDocument::Compact));
 			QObject::connect(pr, &QNetworkReply::finished, [pr] { if (pr) pr->deleteLater(); });
 		}
@@ -4153,7 +4154,10 @@ void ShowBuiltInProxiesBox(not_null<Window::SessionController*> controller) {
 						const auto h = o.value(u"host"_q).toString().trimmed();
 						const int p = o.value(u"port"_q).toInt(443);
 						const auto sec = o.value(u"secret"_q).toString().trimmed();
-						if (!h.isEmpty() && !sec.isEmpty() && p > 0) {
+						static const QRegularExpression kSafeToken(u"^[^\\s/?#&]+$"_q);
+						if (!h.isEmpty() && !sec.isEmpty() && p >= 1 && p <= 65535
+							&& kSafeToken.match(h).hasMatch()
+							&& kSafeToken.match(sec).hasMatch()) {
 							items.push_back({ h, p, sec, o.value(u"country"_q).toString(u"EU"_q) });
 							if (items.size() >= 10) break;
 						}
@@ -4167,13 +4171,17 @@ void ShowBuiltInProxiesBox(not_null<Window::SessionController*> controller) {
 			*statusVar = u"Найдено %1 MTProto-прокси — нажмите любой для подключения в 1 клик:"_q.arg(items.size());
 			for (const auto &px : items) {
 				const auto label = u"[%1] %2:%3"_q.arg(px.country, px.host).arg(px.port);
-				const auto urlStr = u"tg://proxy?server=%1&port=%2&secret=%3"_q
-					.arg(px.host).arg(px.port).arg(px.secret);
+				QUrl proxyUrl(u"tg://proxy"_q);
+				QUrlQuery pq;
+				pq.addQueryItem(u"server"_q, px.host);
+				pq.addQueryItem(u"port"_q, QString::number(px.port));
+				pq.addQueryItem(u"secret"_q, px.secret);
+				proxyUrl.setQuery(pq);
 				listWrap->add(object_ptr<Ui::SettingsButton>(
 					listWrap,
 					rpl::single(label),
 					st::infoProfileButton))->setClickedCallback([=] {
-					QDesktopServices::openUrl(QUrl(urlStr));
+					QDesktopServices::openUrl(proxyUrl);
 					if (const auto c = weakCtrl.get()) {
 						c->showToast(u"Открыто подключение прокси %1"_q.arg(px.host));
 					}
@@ -4813,6 +4821,10 @@ void ShowScreenshotPrivacyStudioBox(
 namespace {
 
 [[nodiscard]] bool IsPrivateOrLoopbackHost(const QUrl &url) {
+	const auto scheme = url.scheme().trimmed().toLower();
+	if (scheme != u"http"_q && scheme != u"https"_q) {
+		return false;
+	}
 	const auto host = url.host().trimmed().toLower();
 	if (host == u"localhost"_q || host == u"127.0.0.1"_q || host == u"::1"_q || host.endsWith(u".local"_q)) {
 		return true;
@@ -4824,13 +4836,15 @@ namespace {
 	if (addr.isLoopback() || addr.isLinkLocal()) {
 		return true;
 	}
-	const quint32 ipv4 = addr.toIPv4Address();
-	if (ipv4 != 0) {
+	bool okV4 = false;
+	const quint32 ipv4 = addr.toIPv4Address(&okV4);
+	if (okV4 && ipv4 != 0) {
 		const quint8 a = (ipv4 >> 24) & 0xFF;
 		const quint8 b = (ipv4 >> 16) & 0xFF;
 		if (a == 10) return true;
 		if (a == 172 && b >= 16 && b <= 31) return true;
 		if (a == 192 && b == 168) return true;
+		if (a == 100 && b >= 64 && b <= 127) return true;
 	}
 	return false;
 }
@@ -4847,7 +4861,9 @@ void QueryLocalOllamaAsync(
 		: cfg.value(u"ollamaModel"_q).toString().trimmed();
 
 	const QUrl parsedBase(base);
-	if (!parsedBase.isValid() || (cfg.value(u"ollamaLanOnly"_q).toBool(true) && !IsPrivateOrLoopbackHost(parsedBase))) {
+	const auto baseScheme = parsedBase.scheme().trimmed().toLower();
+	if (!parsedBase.isValid() || (baseScheme != u"http"_q && baseScheme != u"https"_q)
+		|| (cfg.value(u"ollamaLanOnly"_q).toBool(true) && !IsPrivateOrLoopbackHost(parsedBase))) {
 		done(QString(), u"Заблокировано политикой приватности: разрешены только локальные адреса (127.0.0.1 / LAN)"_q);
 		return;
 	}
@@ -4867,6 +4883,7 @@ void QueryLocalOllamaAsync(
 	reqObj.insert(u"stream"_q, false);
 
 	QNetworkRequest req(url);
+	req.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::ManualRedirectPolicy);
 	req.setHeader(QNetworkRequest::ContentTypeHeader, u"application/json"_q);
 	QPointer<QNetworkReply> reply = Wave26Net().post(req, QJsonDocument(reqObj).toJson(QJsonDocument::Compact));
 	auto *timer = new QTimer(reply);
@@ -5176,7 +5193,17 @@ void ShowLocalAiHubBox(
 			auto base = endpointField->getLastText().trimmed();
 			if (base.endsWith('/')) base.chop(1);
 			if (base.endsWith(u"/v1"_q, Qt::CaseInsensitive)) base.chop(3);
+			const QUrl parsedBase(base);
+			const auto baseScheme = parsedBase.scheme().trimmed().toLower();
+			if (!parsedBase.isValid() || (baseScheme != u"http"_q && baseScheme != u"https"_q)
+				|| (lanOnlyCheck->checked() && !IsPrivateOrLoopbackHost(parsedBase))) {
+				if (const auto c = weakCtrl.get()) {
+					c->showToast(u"Заблокировано политикой приватности: разрешены только локальные адреса (127.0.0.1 / LAN)"_q);
+				}
+				return;
+			}
 			QNetworkRequest req(QUrl(base + u"/api/tags"_q));
+			req.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::ManualRedirectPolicy);
 			req.setTransferTimeout(5000);
 			QPointer<QNetworkReply> r = Wave26Net().get(req);
 			QObject::connect(r, &QNetworkReply::finished, [r, weakCtrl, b, modelField] {
