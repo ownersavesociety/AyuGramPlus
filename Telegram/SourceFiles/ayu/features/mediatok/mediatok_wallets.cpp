@@ -1131,6 +1131,7 @@ void FetchTonOnchainPortfolioAsync(
 	{
 		QNetworkRequest req(QUrl(u"https://tonapi.io/v2/accounts/%1"_q.arg(encAddr)));
 		req.setHeader(QNetworkRequest::UserAgentHeader, u"MediaTok/TonAPIv2"_q);
+		req.setTransferTimeout(10000);
 		QPointer<QNetworkReply> r = WalletNet().get(req);
 		auto *t = new QTimer(r);
 		t->setSingleShot(true);
@@ -1142,7 +1143,7 @@ void FetchTonOnchainPortfolioAsync(
 				if (r->error() == QNetworkReply::NoError) {
 					const auto obj = QJsonDocument::fromJson(r->readAll()).object();
 					const double nano = obj.value(u"balance"_q).toVariant().toDouble();
-					state->ton = std::max(0.0, nano / 1e9);
+					state->ton = (std::isfinite(nano) && nano > 0.0) ? (nano / 1e9) : 0.0;
 					state->statusStr = obj.value(u"status"_q).toString();
 				} else {
 					state->netFailed = true;
@@ -1158,6 +1159,7 @@ void FetchTonOnchainPortfolioAsync(
 	{
 		QNetworkRequest req(QUrl(u"https://tonapi.io/v2/accounts/%1/jettons"_q.arg(encAddr)));
 		req.setHeader(QNetworkRequest::UserAgentHeader, u"MediaTok/TonAPIv2"_q);
+		req.setTransferTimeout(10000);
 		QPointer<QNetworkReply> r = WalletNet().get(req);
 		auto *t = new QTimer(r);
 		t->setSingleShot(true);
@@ -1174,7 +1176,12 @@ void FetchTonOnchainPortfolioAsync(
 						const auto jet = item.value(u"jetton"_q).toObject();
 						const auto sym = jet.value(u"symbol"_q).toString().trimmed().toUpper();
 						const int dec = std::clamp(jet.value(u"decimals"_q).toInt(9), 0, 18);
-						const double amount = rawBalStr.toDouble() / std::pow(10.0, double(dec));
+						bool okRaw = false;
+						const double rawNum = rawBalStr.toDouble(&okRaw);
+						const double amount = (okRaw && std::isfinite(rawNum) && rawNum > 0.0)
+							? (rawNum / std::pow(10.0, double(dec)))
+							: 0.0;
+						if (!std::isfinite(amount) || amount <= 0.0) continue;
 						if (sym == u"GRAM"_q) {
 							state->gram += amount;
 						} else if (sym == u"USDT"_q || sym == u"USD₮"_q || sym == u"JUSDT"_q) {
@@ -1203,6 +1210,7 @@ void FetchRealCustodialBalanceAsync(
 		QNetworkRequest req(QUrl(u"https://pay.crypt.bot/api/getBalance"_q));
 		req.setRawHeader("Crypto-Pay-API-Token", tok.toUtf8());
 		req.setHeader(QNetworkRequest::UserAgentHeader, u"MediaTok/CryptoPayAPI"_q);
+		req.setTransferTimeout(10000);
 		QPointer<QNetworkReply> r = WalletNet().get(req);
 		auto *t = new QTimer(r);
 		t->setSingleShot(true);
@@ -1217,7 +1225,7 @@ void FetchRealCustodialBalanceAsync(
 			r->deleteLater();
 
 			const auto obj = QJsonDocument::fromJson(bytes).object();
-			if (!obj.value(u"ok"_q).toBool(false)) {
+			if (netErr != QNetworkReply::NoError || !obj.value(u"ok"_q).toBool(false)) {
 				const auto apiErr = obj.value(u"error"_q).toObject().value(u"name"_q).toString();
 				onDone(QString(), u"Crypto Pay API отклонил запрос: %1"_q.arg(apiErr.isEmpty() ? errStr : apiErr));
 				return;
@@ -1228,8 +1236,10 @@ void FetchRealCustodialBalanceAsync(
 			for (const auto &v : obj.value(u"result"_q).toArray()) {
 				const auto b = v.toObject();
 				const auto code = b.value(u"currency_code"_q).toString().toUpper();
-				const double avail = b.value(u"available"_q).toString().toDouble();
-				const double hold = b.value(u"onhold"_q).toString().toDouble();
+				const double rawAvail = b.value(u"available"_q).toVariant().toDouble();
+				const double rawHold = b.value(u"onhold"_q).toVariant().toDouble();
+				const double avail = (std::isfinite(rawAvail) && rawAvail > 0.0) ? rawAvail : 0.0;
+				const double hold = (std::isfinite(rawHold) && rawHold > 0.0) ? rawHold : 0.0;
 				if (avail <= 0.0 && hold <= 0.0 && lines.size() >= 6) continue;
 				const auto rt = RateForAsset(code);
 				totalUsd += avail * rt.usd;
@@ -1241,10 +1251,6 @@ void FetchRealCustodialBalanceAsync(
 			}
 			if (lines.isEmpty()) {
 				lines << u"• Все балансы приложения Crypto Pay сейчас равны 0"_q;
-			}
-			if (netErr != QNetworkReply::NoError && lines.isEmpty()) {
-				onDone(QString(), errStr);
-				return;
 			}
 			onDone(u"РИЛ баланс Crypto Pay API (@send):\nИтого доступно: $%1  |  %2 ₽\n%3"_q
 				.arg(QString::number(totalUsd, 'f', 2))
@@ -1258,6 +1264,7 @@ void FetchRealCustodialBalanceAsync(
 		QNetworkRequest req(QUrl(u"https://pay.xrocket.tg/app/info"_q));
 		req.setRawHeader("Rocket-Pay-Key", tok.toUtf8());
 		req.setHeader(QNetworkRequest::UserAgentHeader, u"MediaTok/xRocketPayAPI"_q);
+		req.setTransferTimeout(10000);
 		QPointer<QNetworkReply> r = WalletNet().get(req);
 		auto *t = new QTimer(r);
 		t->setSingleShot(true);
@@ -1267,11 +1274,12 @@ void FetchRealCustodialBalanceAsync(
 		QObject::connect(r, &QNetworkReply::finished, [r, onDone] {
 			if (!r) return;
 			const auto bytes = r->readAll();
+			const auto netErr = r->error();
 			const auto errStr = r->errorString();
 			r->deleteLater();
 
 			const auto obj = QJsonDocument::fromJson(bytes).object();
-			if (!obj.value(u"success"_q).toBool(false)) {
+			if (netErr != QNetworkReply::NoError || !obj.value(u"success"_q).toBool(false)) {
 				const auto msg = obj.value(u"message"_q).toString();
 				onDone(QString(), u"xRocket Pay API отклонил запрос: %1"_q.arg(msg.isEmpty() ? errStr : msg));
 				return;
@@ -1285,7 +1293,8 @@ void FetchRealCustodialBalanceAsync(
 				const auto b = v.toObject();
 				auto code = b.value(u"currency"_q).toString().toUpper();
 				if (code == u"TONCOIN"_q) code = u"TON"_q;
-				const double bal = b.value(u"balance"_q).toVariant().toDouble();
+				const double rawBal = b.value(u"balance"_q).toVariant().toDouble();
+				const double bal = (std::isfinite(rawBal) && rawBal > 0.0) ? rawBal : 0.0;
 				const auto rt = RateForAsset(code);
 				totalUsd += bal * rt.usd;
 				totalRub += bal * rt.rub;

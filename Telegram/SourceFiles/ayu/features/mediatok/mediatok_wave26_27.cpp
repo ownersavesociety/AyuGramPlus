@@ -625,14 +625,17 @@ void RefreshLiveRatesAsync(Fn<void(const LiveRatesSnapshot &)> onDone = nullptr)
 					const auto obj = QJsonDocument::fromJson(r->readAll()).object();
 					const auto ton = obj.value(u"the-open-network"_q).toObject();
 					const auto usdt = obj.value(u"tether"_q).toObject();
-					if (ton.value(u"usd"_q).toDouble() > 0.01) {
-						CachedRates().tonUsd = ton.value(u"usd"_q).toDouble();
+					const double tonUsd = ton.value(u"usd"_q).toDouble();
+					if (std::isfinite(tonUsd) && tonUsd > 0.01) {
+						CachedRates().tonUsd = tonUsd;
 					}
-					if (ton.value(u"rub"_q).toDouble() > 0.1) {
-						CachedRates().tonRub = ton.value(u"rub"_q).toDouble();
+					const double tonRub = ton.value(u"rub"_q).toDouble();
+					if (std::isfinite(tonRub) && tonRub > 0.1) {
+						CachedRates().tonRub = tonRub;
 					}
-					if (usdt.value(u"rub"_q).toDouble() > 1.0) {
-						CachedRates().usdtRub = usdt.value(u"rub"_q).toDouble();
+					const double usdtRub = usdt.value(u"rub"_q).toDouble();
+					if (std::isfinite(usdtRub) && usdtRub > 1.0) {
+						CachedRates().usdtRub = usdtRub;
 					}
 				}
 				r->deleteLater();
@@ -657,8 +660,9 @@ void RefreshLiveRatesAsync(Fn<void(const LiveRatesSnapshot &)> onDone = nullptr)
 					const auto obj = QJsonDocument::fromJson(r->readAll()).object();
 					const auto list = obj.value(u"result"_q).toObject().value(u"list"_q).toArray();
 					if (!list.isEmpty()) {
-						const auto px = list.at(0).toObject().value(u"lastPrice"_q).toString().toDouble();
-						if (px > 0.01) {
+						bool okPx = false;
+						const auto px = list.at(0).toObject().value(u"lastPrice"_q).toString().toDouble(&okPx);
+						if (okPx && std::isfinite(px) && px > 0.01) {
 							CachedRates().bybitTonUsd = px;
 							CachedRates().tonApiUsd = px;
 						}

@@ -862,10 +862,12 @@ void ShowPhishingInspectorBox(
 				if (err == QNetworkReply::NoError && !data.isEmpty()) {
 					const auto obj = QJsonDocument::fromJson(data).object();
 					const auto balVal = obj.value(u"balance"_q);
-					const double nano = balVal.isString()
+					const double rawNano = balVal.isString()
 						? balVal.toString().toDouble()
 						: balVal.toDouble();
-					const double tonBal = nano / 1000000000.0;
+					const double tonBal = (std::isfinite(rawNano) && rawNano >= 0.0)
+						? (rawNano / 1000000000.0)
+						: 0.0;
 					const auto status = obj.value(u"status"_q).toString(u"unknown"_q);
 					const bool isScam = obj.value(u"is_scam"_q).toBool(false);
 					const auto tag = obj.value(u"name"_q).toString();

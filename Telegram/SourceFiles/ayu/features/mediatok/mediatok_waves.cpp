@@ -519,13 +519,17 @@ void FetchTonRate(not_null<Window::SessionController*> controller) {
 	QPointer<QNetworkReply> reply = WavesNet().get(req);
 	QObject::connect(reply, &QNetworkReply::finished, [=] {
 		if (!reply) return;
+		const auto netErr = reply->error();
+		const auto bytes = reply->readAll();
 		reply->deleteLater();
 		const auto ctrl = weakCtrl.get();
 		if (!ctrl) return;
-		const auto ton = QJsonDocument::fromJson(reply->readAll()).object().value(u"the-open-network"_q).toObject();
+		const auto ton = (netErr == QNetworkReply::NoError)
+			? QJsonDocument::fromJson(bytes).object().value(u"the-open-network"_q).toObject()
+			: QJsonObject();
 		const double usd = ton.value(u"usd"_q).toDouble(0.0);
 		const double rub = ton.value(u"rub"_q).toDouble(0.0);
-		if (usd > 0.0) {
+		if (std::isfinite(usd) && std::isfinite(rub) && usd > 0.0) {
 			ctrl->showToast(u"TON: $%1 · %2 ₽"_q.arg(usd, 0, 'f', 2).arg(rub, 0, 'f', 1));
 		} else {
 			ctrl->showToast(u"Не удалось получить курс TON"_q);
@@ -551,12 +555,18 @@ void LookupTonWallet(not_null<Window::SessionController*> controller, const QStr
 	QPointer<QNetworkReply> reply = WavesNet().get(req);
 	QObject::connect(reply, &QNetworkReply::finished, [=] {
 		if (!reply) return;
+		const auto netErr = reply->error();
+		const auto bytes = reply->readAll();
 		reply->deleteLater();
 		const auto ctrl = weakCtrl.get();
 		if (!ctrl) return;
-		const auto obj = QJsonDocument::fromJson(reply->readAll()).object();
-		if (obj.value(u"ok"_q).toBool(false)) {
-			const double ton = obj.value(u"result"_q).toString().toDouble() / 1e9;
+		const auto obj = (netErr == QNetworkReply::NoError)
+			? QJsonDocument::fromJson(bytes).object()
+			: QJsonObject();
+		bool okNum = false;
+		const double rawNano = obj.value(u"result"_q).toVariant().toString().toDouble(&okNum);
+		const double ton = (okNum && std::isfinite(rawNano) && rawNano >= 0.0) ? (rawNano / 1e9) : -1.0;
+		if (obj.value(u"ok"_q).toBool(false) && ton >= 0.0) {
 			ctrl->showToast(u"TON баланс %1…: %2 TON"_q.arg(clean.left(10)).arg(ton, 0, 'f', 3));
 		} else {
 			ctrl->showToast(u"Кошелёк не найден в TonCenter"_q);
@@ -582,11 +592,20 @@ void RunElaImageCheck(not_null<Window::SessionController*> controller) {
 				ctrl->showToast(u"Не удалось открыть изображение"_q);
 				return;
 			}
+			const int w = orig.width();
+			const int h = orig.height();
+			const int64 totalPixels = int64(w) * int64(h);
+			if (w <= 0 || h <= 0 || totalPixels > 100'000'000) {
+				ctrl->showToast(u"Изображение слишком большое для ELA-анализа"_q);
+				return;
+			}
 			orig = orig.convertToFormat(QImage::Format_RGB32);
 			QByteArray recompressed;
 			QBuffer buf(&recompressed);
-			buf.open(QIODevice::WriteOnly);
-			orig.save(&buf, "JPEG", 90);
+			if (!buf.open(QIODevice::WriteOnly) || !orig.save(&buf, "JPEG", 90) || recompressed.isEmpty()) {
+				ctrl->showToast(u"Ошибка пересжатия JPEG для ELA"_q);
+				return;
+			}
 			QImage recomp;
 			recomp.loadFromData(recompressed, "JPEG");
 			recomp = recomp.convertToFormat(QImage::Format_RGB32);
@@ -595,10 +614,11 @@ void RunElaImageCheck(not_null<Window::SessionController*> controller) {
 				return;
 			}
 			QImage heatmap(orig.size(), QImage::Format_RGB32);
-			double totalDiff = 0.0;
-			int highDiffPixels = 0;
-			const int w = orig.width();
-			const int h = orig.height();
+			if (heatmap.isNull()) {
+				ctrl->showToast(u"Недостаточно памяти для карты ELA"_q);
+				return;
+			}
+			int64 highDiffPixels = 0;
 			for (int y = 0; y < h; ++y) {
 				const auto *s1 = reinterpret_cast<const QRgb*>(orig.constScanLine(y));
 				const auto *s2 = reinterpret_cast<const QRgb*>(recomp.constScanLine(y));
@@ -608,7 +628,6 @@ void RunElaImageCheck(not_null<Window::SessionController*> controller) {
 					const int dg = std::abs(qGreen(s1[x]) - qGreen(s2[x]));
 					const int db = std::abs(qBlue(s1[x]) - qBlue(s2[x]));
 					const int avg = (dr + dg + db) / 3;
-					totalDiff += avg;
 					if (avg > 18) ++highDiffPixels;
 					dst[x] = qRgb(std::min(255, dr * 14), std::min(255, dg * 14), std::min(255, db * 14));
 				}
@@ -616,9 +635,12 @@ void RunElaImageCheck(not_null<Window::SessionController*> controller) {
 			const auto outDir = cWorkingDir() + u"tdata/MediaTok_ELA/"_q;
 			QDir().mkpath(outDir);
 			const auto outPath = outDir + u"ela_%1.png"_q.arg(QDateTime::currentSecsSinceEpoch());
-			heatmap.save(outPath, "PNG");
+			if (!heatmap.save(outPath, "PNG")) {
+				ctrl->showToast(u"Не удалось сохранить карту ELA на диск"_q);
+				return;
+			}
 			QDesktopServices::openUrl(QUrl::fromLocalFile(outPath));
-			const double pct = (w * h > 0) ? (100.0 * highDiffPixels / double(w * h)) : 0.0;
+			const double pct = (totalPixels > 0) ? (100.0 * double(highDiffPixels) / double(totalPixels)) : 0.0;
 			ctrl->showToast(u"ELA готов: аномальных зон %1% (открыт файл)"_q.arg(pct, 0, 'f', 2));
 		});
 }
@@ -936,11 +958,15 @@ void RunOnlineRealEsrganMirror(
 				const auto sseText = QString::fromUtf8(pollReply->readAll());
 				pollReply->deleteLater();
 				const auto resultUrl = ExtractGradioImageUrl(sseText, mirror.baseUrl, mirror.filePrefix);
-				if (pErr != QNetworkReply::NoError || resultUrl.isEmpty()) {
+				const QUrl parsedResultUrl(resultUrl);
+				if (pErr != QNetworkReply::NoError
+					|| !parsedResultUrl.isValid()
+					|| parsedResultUrl.scheme().compare(u"https"_q, Qt::CaseInsensitive) != 0) {
 					RunOnlineRealEsrganMirror(weakCtrl, jpegBytes, isAnime, factor, mirrorIndex + 1);
 					return;
 				}
-				QNetworkRequest dlReq{ QUrl(resultUrl) };
+				QNetworkRequest dlReq{ parsedResultUrl };
+				dlReq.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
 				dlReq.setHeader(QNetworkRequest::UserAgentHeader, u"MediaTok/1.0"_q);
 				QPointer<QNetworkReply> dlReply = WavesNet().get(dlReq);
 				AttachReplyTimeout(dlReply, 30000);
@@ -950,7 +976,11 @@ void RunOnlineRealEsrganMirror(
 					const auto imgBytes = dlReply->readAll();
 					dlReply->deleteLater();
 					QImage resultImg;
-					if (dErr != QNetworkReply::NoError || !resultImg.loadFromData(imgBytes)) {
+					if (dErr != QNetworkReply::NoError
+						|| !resultImg.loadFromData(imgBytes)
+						|| resultImg.width() <= 0
+						|| resultImg.height() <= 0
+						|| int64(resultImg.width()) * int64(resultImg.height()) > 100'000'000) {
 						RunOnlineRealEsrganMirror(weakCtrl, jpegBytes, isAnime, factor, mirrorIndex + 1);
 						return;
 					}
@@ -999,8 +1029,10 @@ void PickAndUpscaleOnline(not_null<Window::SessionController*> controller, bool 
 			}
 			QByteArray jpegBytes;
 			QBuffer buf(&jpegBytes);
-			buf.open(QIODevice::WriteOnly);
-			img.save(&buf, "JPEG", 92);
+			if (!buf.open(QIODevice::WriteOnly) || !img.save(&buf, "JPEG", 92) || jpegBytes.isEmpty()) {
+				ctrl->showToast(u"Не удалось подготовить JPEG для апскейла"_q);
+				return;
+			}
 			RunOnlineRealEsrganMirror(weakCtrl, jpegBytes, isAnime, factor, 0);
 		});
 }
@@ -2104,6 +2136,7 @@ void PublishMergedProfileToCloudAsync(
 		QNetworkRequest req(ntfyUrl);
 		req.setHeader(QNetworkRequest::ContentTypeHeader, u"application/json"_q);
 		req.setHeader(QNetworkRequest::UserAgentHeader, QString::fromLatin1(userAgent));
+		req.setTransferTimeout(12000);
 		QPointer<QNetworkReply> postReply = WavesNet().post(req, jsonBytes);
 		QObject::connect(postReply, &QNetworkReply::finished, [=] {
 			if (!postReply) return;
@@ -2115,6 +2148,7 @@ void PublishMergedProfileToCloudAsync(
 					QNetworkRequest retryReq(ntfyUrl);
 					retryReq.setHeader(QNetworkRequest::ContentTypeHeader, u"application/json"_q);
 					retryReq.setHeader(QNetworkRequest::UserAgentHeader, QString::fromLatin1(userAgent));
+					retryReq.setTransferTimeout(12000);
 					QPointer<QNetworkReply> retryReply = WavesNet().post(retryReq, jsonBytes);
 					QObject::connect(retryReply, &QNetworkReply::finished, [=] {
 						if (retryReply) retryReply->deleteLater();

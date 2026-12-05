@@ -204,11 +204,15 @@ void DownloadBinaryTool(
 		}
 		QFile::remove(tmpPath);
 		QFile f(tmpPath);
-		if (!f.open(QIODevice::WriteOnly)) {
+		if (!f.open(QIODevice::WriteOnly)
+			|| f.write(bytes) != bytes.size()
+			|| !f.flush()
+			|| f.error() != QFileDevice::NoError) {
+			f.close();
+			QFile::remove(tmpPath);
 			done(QString(), u"Не удалось сохранить %1"_q.arg(fileName));
 			return;
 		}
-		f.write(bytes);
 		f.close();
 		QFile::remove(targetPath);
 		if (!QFile::rename(tmpPath, targetPath)) {
@@ -3251,11 +3255,19 @@ void UploadFileToQuAxFallbackAsync(const QString &filePath, Fn<void(QString)> do
 	auto multiPart = new QHttpMultiPart(QHttpMultiPart::FormDataType);
 	file->setParent(multiPart);
 
+	QString safeFileName = QFileInfo(filePath).fileName();
+	safeFileName.remove('"');
+	safeFileName.remove('\r');
+	safeFileName.remove('\n');
+	safeFileName.remove('\\');
+	if (safeFileName.isEmpty()) {
+		safeFileName = u"upload.bin"_q;
+	}
 	QHttpPart filePart;
 	filePart.setHeader(
 		QNetworkRequest::ContentDispositionHeader,
 		QVariant(u"form-data; name=\"files[]\"; filename=\"%1\""_q
-			.arg(QFileInfo(filePath).fileName())));
+			.arg(safeFileName)));
 	filePart.setHeader(
 		QNetworkRequest::ContentTypeHeader,
 		QVariant(u"application/octet-stream"_q));
@@ -3324,11 +3336,19 @@ void UploadFileToCatboxAsync(const QString &filePath, Fn<void(QString)> done) {
 	reqTypePart.setBody("fileupload");
 	multiPart->append(reqTypePart);
 
+	QString safeFileName = QFileInfo(filePath).fileName();
+	safeFileName.remove('"');
+	safeFileName.remove('\r');
+	safeFileName.remove('\n');
+	safeFileName.remove('\\');
+	if (safeFileName.isEmpty()) {
+		safeFileName = u"upload.bin"_q;
+	}
 	QHttpPart filePart;
 	filePart.setHeader(
 		QNetworkRequest::ContentDispositionHeader,
 		QVariant(u"form-data; name=\"fileToUpload\"; filename=\"%1\""_q
-			.arg(QFileInfo(filePath).fileName())));
+			.arg(safeFileName)));
 	filePart.setHeader(
 		QNetworkRequest::ContentTypeHeader,
 		QVariant(u"application/octet-stream"_q));
@@ -3444,6 +3464,7 @@ void PublishGlobal4kUrls(
 	QNetworkRequest req(ntfyUrl);
 	req.setHeader(QNetworkRequest::ContentTypeHeader, u"application/json"_q);
 	req.setHeader(QNetworkRequest::UserAgentHeader, u"MediaTok/4K"_q);
+	req.setTransferTimeout(12000);
 	QPointer<QNetworkReply> reply = NetworkManager().post(req, jsonBytes);
 	SaveSyncTimestamp(dialogId, ts);
 	QObject::connect(reply, &QNetworkReply::finished, [=] {
@@ -3458,6 +3479,7 @@ void PublishGlobal4kUrls(
 				QNetworkRequest retryReq(ntfyUrl);
 				retryReq.setHeader(QNetworkRequest::ContentTypeHeader, u"application/json"_q);
 				retryReq.setHeader(QNetworkRequest::UserAgentHeader, u"MediaTok/4K"_q);
+				retryReq.setTransferTimeout(12000);
 				QPointer<QNetworkReply> retryReply = NetworkManager().post(retryReq, jsonBytes);
 				QObject::connect(retryReply, &QNetworkReply::finished, [=] {
 					if (retryReply) {
