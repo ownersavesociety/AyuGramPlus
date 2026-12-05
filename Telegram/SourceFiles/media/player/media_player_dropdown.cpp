@@ -37,12 +37,15 @@ namespace {
 
 constexpr auto kSpeedDebounceTimeout = crl::time(600);
 
+constexpr auto kSpeedSliderMax = 4.0;
+
 [[nodiscard]] float64 SpeedToSliderValue(float64 speed) {
-	return (speed - kSpeedMin) / (kSpeedMax - kSpeedMin);
+	const auto clamped = std::clamp(speed, kSpeedMin, kSpeedSliderMax);
+	return (clamped - kSpeedMin) / (kSpeedSliderMax - kSpeedMin);
 }
 
 [[nodiscard]] float64 SliderValueToSpeed(float64 value) {
-	const auto speed = value * (kSpeedMax - kSpeedMin) + kSpeedMin;
+	const auto speed = value * (kSpeedSliderMax - kSpeedMin) + kSpeedMin;
 	return base::SafeRound(speed * 10) / 10.;
 }
 
@@ -226,14 +229,15 @@ void FillSpeedMenu(
 	};
 	const auto points = std::vector<SpeedPoint>{
 		{ 0.5, tr::lng_voice_speed_slow(tr::now), st.slow, st.slowActive },
+		{ 0.75, u"0.75x"_q, st.slow, st.slowActive },
 		{ 1.0, tr::lng_voice_speed_normal(tr::now), st.normal, st.normalActive },
+		{ 1.25, u"1.25x"_q, st.fast, st.fastActive },
 		{ 1.5, tr::lng_voice_speed_fast(tr::now), st.fast, st.fastActive },
 		{ 2.0, tr::lng_voice_speed_super_fast(tr::now), st.superFast, st.superFastActive },
+		{ 3.0, u"3x"_q, st.superFast, st.superFastActive },
 		{ 4.0, u"4x"_q, st.superFast, st.superFastActive },
-		{ 10.0, u"10x"_q, st.superFast, st.superFastActive },
-		{ 25.0, u"25x"_q, st.superFast, st.superFastActive },
-		{ 50.0, u"50x"_q, st.superFast, st.superFastActive },
-		{ 100.0, u"100x"_q, st.superFast, st.superFastActive },
+		{ 6.0, u"6x"_q, st.superFast, st.superFastActive },
+		{ 8.0, u"8x"_q, st.superFast, st.superFastActive },
 	};
 	for (const auto &point : points) {
 		const auto speed = point.speed;
@@ -274,14 +278,14 @@ void FillSpeedMenu(
 	}
 
 	menu->addSeparator(&st.dropdown.menu.separator);
-	auto all200 = base::make_unique_q<Ui::Menu::Action>(
+	auto allSpeeds = base::make_unique_q<Ui::Menu::Action>(
 		menu,
 		st.dropdown.menu,
-		Ui::Menu::CreateAction(menu, u"Все 200 скоростей (0.5x – 100x)…"_q, [=, parentWidget = QPointer<QWidget>(menu->window())] {
-			const float64 currentSpeed = state->realtime.current();
+		Ui::Menu::CreateAction(menu, u"Все скорости (0.25x – 8x)…"_q, [=, parentWidget = QPointer<QWidget>(menu->window())] {
+			const float64 currentSpeed = std::clamp(state->realtime.current(), kSpeedMin, kSpeedMax);
 			auto *dlg = new QDialog(parentWidget.data());
 			dlg->setAttribute(Qt::WA_DeleteOnClose);
-			dlg->setWindowTitle(u"Скорость воспроизведения (0.5x – 100x)"_q);
+			dlg->setWindowTitle(u"Скорость воспроизведения (0.25x – 8x)"_q);
 			dlg->resize(360, 520);
 			dlg->setStyleSheet(
 				u"QDialog { background: #10161F; color: #F5F7FA; }"
@@ -297,13 +301,13 @@ void FillSpeedMenu(
 			root->setContentsMargins(14, 14, 14, 14);
 			root->setSpacing(10);
 
-			auto *title = new QLabel(u"Все 200 скоростей (шаг 0.5x)"_q, dlg);
+			auto *title = new QLabel(u"Все 32 скорости (шаг 0.25x)"_q, dlg);
 			root->addWidget(title);
 
 			auto *jumpRow = new QHBoxLayout();
 			jumpRow->setSpacing(6);
 			auto *list = new QListWidget(dlg);
-			for (const float64 jp : { 1.0, 4.0, 10.0, 25.0, 50.0, 100.0 }) {
+			for (const float64 jp : { 0.5, 1.0, 1.5, 2.0, 4.0, 8.0 }) {
 				auto *btn = new QPushButton(
 					(std::fmod(jp, 1.0) < 0.01)
 						? u"%1x"_q.arg(int(jp))
@@ -319,7 +323,7 @@ void FillSpeedMenu(
 
 			auto *customRow = new QHBoxLayout();
 			auto *input = new QLineEdit(dlg);
-			input->setPlaceholderText(u"Своя скорость (0.2 – 100), напр. 11.5"_q);
+			input->setPlaceholderText(u"Своя скорость (0.2 – 8.0), напр. 2.5"_q);
 			input->setText(QString::number(currentSpeed, 'f', 1));
 			auto *applyBtn = new QPushButton(u"Применить"_q, dlg);
 			applyBtn->setStyleSheet(u"QPushButton { background: #45AEF5; color: #FFFFFF; border: none; border-radius: 8px; padding: 7px 14px; font-weight: 700; }"_q);
@@ -343,13 +347,15 @@ void FillSpeedMenu(
 			customRow->addWidget(applyBtn);
 			root->addLayout(customRow);
 
-			int activeRow = 1;
-			for (int i = 1; i <= 200; ++i) {
-				const double sp = double(i) * 0.5;
-				const QString label = (i % 2 == 0)
-					? u"%1x"_q.arg(i / 2)
-					: u"%1x"_q.arg(sp, 0, 'f', 1);
-				const bool chosen = EqualSpeeds(sp, currentSpeed);
+			int activeRow = 3;
+			for (int i = 1; i <= 32; ++i) {
+				const double sp = double(i) * 0.25;
+				const QString label = (i % 4 == 0)
+					? u"%1x"_q.arg(i / 4)
+					: (i % 2 == 0)
+						? u"%1x"_q.arg(sp, 0, 'f', 1)
+						: u"%1x"_q.arg(sp, 0, 'f', 2);
+				const bool chosen = (std::abs(sp - currentSpeed) < 0.06);
 				auto *item = new QListWidgetItem(
 					chosen ? (label + u"  ✓"_q) : label,
 					list);
@@ -373,7 +379,7 @@ void FillSpeedMenu(
 		}),
 		&st.superFast,
 		&st.superFast);
-	menu->addAction(std::move(all200));
+	menu->addAction(std::move(allSpeeds));
 }
 
 void SpeedSliderItem::setExternalValue(float64 speed) {

@@ -43,6 +43,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "window/window_session_controller.h"
 #include "window/window_peer_menu.h"
 #include "calls/calls_instance.h"
+#include "ayu/features/mediatok/mediatok_wave26_27.h"
+#include <QtGui/QLinearGradient>
 #include "data/stickers/data_custom_emoji.h"
 #include "data/data_peer_values.h"
 #include "data/data_group_call.h" // GroupCall::input.
@@ -559,7 +561,34 @@ void TopBarWidget::paintEvent(QPaintEvent *e) {
 		: -st::topBarHeight;
 	const auto slidingTop = std::max(selectedButtonsTop, searchFieldTop);
 
-	p.fillRect(QRect(0, 0, width(), st::topBarHeight), st::topBarBg);
+	const QRect barRect(0, 0, width(), st::topBarHeight);
+	if (MediaTok::IsLiquidGlassBarEnabled()) {
+		const QColor bg = st::topBarBg->c;
+		const bool isDark = (bg.red() * 299 + bg.green() * 587 + bg.blue() * 114) < 128000;
+		QLinearGradient baseGrad(0, 0, width(), st::topBarHeight);
+		if (isDark) {
+			baseGrad.setColorAt(0.0, QColor(20, 24, 38));
+			baseGrad.setColorAt(0.30, QColor(28, 35, 64));
+			baseGrad.setColorAt(0.58, QColor(40, 31, 68));
+			baseGrad.setColorAt(0.82, QColor(27, 43, 63));
+			baseGrad.setColorAt(1.0, QColor(20, 24, 38));
+		} else {
+			baseGrad.setColorAt(0.0, QColor(240, 244, 255));
+			baseGrad.setColorAt(0.32, QColor(230, 238, 255));
+			baseGrad.setColorAt(0.62, QColor(244, 232, 255));
+			baseGrad.setColorAt(1.0, QColor(228, 246, 255));
+		}
+		p.fillRect(barRect, baseGrad);
+
+		QLinearGradient sheen(0, 0, width(), 0);
+		sheen.setColorAt(0.0, QColor(124, 231, 255, isDark ? 36 : 44));
+		sheen.setColorAt(0.5, QColor(192, 132, 252, isDark ? 28 : 34));
+		sheen.setColorAt(1.0, QColor(100, 244, 230, isDark ? 32 : 38));
+		p.fillRect(barRect, sheen);
+		p.fillRect(0, st::topBarHeight - 1, width(), 1, isDark ? QColor(255, 255, 255, 48) : QColor(0, 0, 0, 32));
+	} else {
+		p.fillRect(barRect, st::topBarBg);
+	}
 	if (slidingTop < 0) {
 		p.translate(0, slidingTop + st::topBarHeight);
 		paintTopBar(p);

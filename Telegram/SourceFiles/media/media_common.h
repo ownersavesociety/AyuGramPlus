@@ -40,7 +40,7 @@ struct VideoQuality {
 };
 
 inline constexpr auto kSpeedMin = 0.2;
-inline constexpr auto kSpeedMax = 100.0;
+inline constexpr auto kSpeedMax = 8.0;
 inline constexpr auto kSpedUpDefault = 1.7;
 
 [[nodiscard]] inline bool ValidFrameSize(int w, int h, int maxArea) {

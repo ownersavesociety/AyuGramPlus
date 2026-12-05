@@ -131,6 +131,8 @@ void ShowWebtoonReaderBox(
 	PeerData *peer = nullptr,
 	HistoryItem *startItem = nullptr);
 void ShowUiVisualTweaksBox(not_null<Window::SessionController*> controller);
+[[nodiscard]] bool IsLiquidGlassBarEnabled();
+void SetLiquidGlassBarEnabled(bool enabled);
 void ShowLiveMirrorBox(
 	not_null<Window::SessionController*> controller,
 	PeerData *peer = nullptr);

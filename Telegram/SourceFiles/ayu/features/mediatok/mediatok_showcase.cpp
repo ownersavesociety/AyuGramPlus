@@ -164,7 +164,7 @@ void ShowFeatureShowcaseBox(not_null<Window::SessionController*> controller) {
 				ShowSectionIconStudioBox(c);
 			});
 		addAction(
-			u"Визуал, OLED и кастомные ссылки пузырей"_q,
+			u"Liquid Glass шапка чата, OLED и цвет ссылок (.liquidbar)"_q,
 			[](not_null<Window::SessionController*> c) {
 				ShowUiVisualTweaksBox(c);
 			});

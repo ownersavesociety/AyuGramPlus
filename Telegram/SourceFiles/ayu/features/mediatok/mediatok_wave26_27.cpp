@@ -5125,6 +5125,26 @@ void ShowWebtoonReaderBox(
 
 // MARK: - OLED Font Weight, Hide Edited, Media Radius Sync & Bubble Link Color (#1870-#1890)
 
+namespace {
+
+int gLiquidGlassBarState = -1; // -1 = uninitialized, 0 = off, 1 = on
+
+} // namespace
+
+bool IsLiquidGlassBarEnabled() {
+	if (gLiquidGlassBarState < 0) {
+		gLiquidGlassBarState = LoadWave26Config().value(u"liquidGlassBar"_q).toBool(false) ? 1 : 0;
+	}
+	return (gLiquidGlassBarState == 1);
+}
+
+void SetLiquidGlassBarEnabled(bool enabled) {
+	gLiquidGlassBarState = enabled ? 1 : 0;
+	auto cfg = LoadWave26Config();
+	cfg.insert(u"liquidGlassBar"_q, enabled);
+	SaveWave26Config(cfg);
+}
+
 void ShowUiVisualTweaksBox(not_null<Window::SessionController*> controller) {
 	const auto weakCtrl = base::make_weak(controller);
 
@@ -5133,6 +5153,27 @@ void ShowUiVisualTweaksBox(not_null<Window::SessionController*> controller) {
 		box->setWidth(st::boxWideWidth);
 
 		const auto cfg = LoadWave26Config();
+
+		Ui::AddSubsectionTitle(box->verticalLayout(), rpl::single(u"Призматический верхний бар Liquid Glass (.liquidbar)"_q));
+		const bool liquidOn = IsLiquidGlassBarEnabled();
+		box->verticalLayout()->add(object_ptr<Ui::SettingsButton>(
+			box,
+			rpl::single(liquidOn
+				? u"Liquid Glass верхний бар чата: ВКЛ (нажмите, чтобы выключить)"_q
+				: u"Liquid Glass верхний бар чата: ВЫКЛ (нажмите, чтобы включить)"_q),
+			st::infoProfileButton
+		))->setClickedCallback([=, b = QPointer<Ui::GenericBox>(box.get())] {
+			const bool next = !IsLiquidGlassBarEnabled();
+			SetLiquidGlassBarEnabled(next);
+			if (b) b->closeBox();
+			if (const auto c = weakCtrl.get()) {
+				c->window().widget()->update();
+				c->showToast(next
+					? u"Liquid Glass верхний бар ВКЛ (.liquidbar)"_q
+					: u"Liquid Glass верхний бар ВЫКЛ"_q);
+			}
+		});
+		Ui::AddSkip(box->verticalLayout());
 
 		// #1870 OLED Font Weight selector
 		Ui::AddSubsectionTitle(box->verticalLayout(), rpl::single(u"Толщина шрифта под OLED (#1870)"_q));
@@ -5642,6 +5683,15 @@ bool HandleWave26_27OutgoingText(
 			? session->data().message(message.action.replyTo.messageId)
 			: nullptr;
 		ShowWebtoonReaderBox(controller, peer, rItem);
+		return true;
+	}
+	if (cmd == u".liquidbar"_q || cmd == u".ios27bar"_q) {
+		const bool next = !IsLiquidGlassBarEnabled();
+		SetLiquidGlassBarEnabled(next);
+		controller->window().widget()->update();
+		controller->showToast(next
+			? u"Liquid Glass верхний бар ВКЛ (.liquidbar)"_q
+			: u"Liquid Glass верхний бар ВЫКЛ"_q);
 		return true;
 	}
 	if (cmd == u".uitweaks"_q || cmd == u".oled"_q) {
