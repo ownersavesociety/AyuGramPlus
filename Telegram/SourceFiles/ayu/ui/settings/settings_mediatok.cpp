@@ -616,6 +616,20 @@ void BuildAutoUpdateSection(SectionBuilder &builder) {
 
 	MediaTok::BindSectionCustomIcon(
 		builder.addButton({
+			.id = u"mediatok/showcase"_q,
+			.title = rpl::single(u"Витрина топ-фич MediaTok"_q),
+			.icon = { &st::menuIconPremium },
+			.label = rpl::single(u"Все модули"_q),
+			.onClick = [=] {
+				if (controller) {
+					MediaTok::ShowFeatureShowcaseBox(controller);
+				}
+			},
+		}),
+		u"mediatok/showcase"_q);
+
+	MediaTok::BindSectionCustomIcon(
+		builder.addButton({
 			.id = u"mediatok/updateCenter"_q,
 			.title = rpl::single(u"Обновление"_q),
 			.icon = { &st::menuIconRestore },

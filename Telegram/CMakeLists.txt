@@ -257,6 +257,10 @@ set(ayugram_files
 
         ayu/features/mediatok/mediatok_features.cpp
         ayu/features/mediatok/mediatok_features.h
+        ayu/features/mediatok/mediatok_updater.cpp
+        ayu/features/mediatok/mediatok_ui_studios.cpp
+        ayu/features/mediatok/mediatok_phishing.cpp
+        ayu/features/mediatok/mediatok_showcase.cpp
         ayu/features/mediatok/mediatok_waves.cpp
         ayu/features/mediatok/mediatok_waves.h
         ayu/features/mediatok/mediatok_wallets.cpp

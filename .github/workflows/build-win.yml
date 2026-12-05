@@ -9,30 +9,23 @@ on:
       build_config:
         description: 'Build configuration (Release for public distribution, Debug for fast tests)'
         required: true
-        default: 'Debug'
+        default: 'Release'
         type: choice
         options:
-          - Debug
           - Release
-  push:
-    branches:
-      - dev
-      - main
-      - master
-    paths-ignore:
-      - 'docs/**'
-      - '**.md'
-      - 'changelog.txt'
-      - 'LEGAL'
-      - 'LICENSE'
+          - Debug
+
+concurrency:
+  group: win-build-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   windows-x64:
-    name: Windows x64 (${{ inputs.build_config || 'Debug' }})
+    name: Windows x64 (${{ inputs.build_config || 'Release' }})
     runs-on: windows-latest
 
     env:
-      BUILD_CONFIG: ${{ inputs.build_config || 'Debug' }}
+      BUILD_CONFIG: ${{ inputs.build_config || 'Release' }}
       PREPARE_PATH: "Telegram/build/prepare/prepare.py"
 
     defaults:

@@ -164,6 +164,17 @@ void BuildLinks(SectionBuilder &builder) {
 	const auto controller = builder.controller();
 
 	builder.addButton({
+		.id = u"mediatok/showcase"_q,
+		.title = rpl::single(u"Витрина топ-фич MediaTok"_q),
+		.icon = { &st::menuIconPremium },
+		.label = rpl::single(u"Топ"_q),
+		.onClick = [=] {
+			if (controller) {
+				MediaTok::ShowFeatureShowcaseBox(controller);
+			}
+		},
+	});
+	builder.addButton({
 		.id = u"mediatok/help"_q,
 		.title = rpl::single(u"Палитра команд MediaTok (.cmd)"_q),
 		.icon = { &st::menuIconInfo },

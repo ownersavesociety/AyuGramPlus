@@ -62,6 +62,7 @@ void TranscribeMediaWithGemini(
 	not_null<HistoryItem*> item);
 
 void ShowHelpBox(not_null<Window::SessionController*> controller);
+void ShowFeatureShowcaseBox(not_null<Window::SessionController*> controller);
 
 void DeleteMyMessagesInPeer(
 	not_null<PeerData*> peer,
