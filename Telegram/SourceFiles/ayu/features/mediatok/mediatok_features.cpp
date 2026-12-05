@@ -2579,13 +2579,18 @@ bool HandleOutgoingText(
 		apiUrl.setQuery(q);
 		QNetworkRequest req(apiUrl);
 		req.setHeader(QNetworkRequest::UserAgentHeader, u"MediaTok/Songlink"_q);
+		req.setTransferTimeout(10000);
 		const auto weakCtrl = base::make_weak(controller);
 		QPointer<QNetworkReply> reply = NetworkManager().get(req);
 		QObject::connect(reply, &QNetworkReply::finished, [=] {
 			if (!reply) return;
 			reply->deleteLater();
 			const auto ctrl = weakCtrl.get();
-			if (!ctrl || reply->error() != QNetworkReply::NoError) return;
+			if (!ctrl) return;
+			if (reply->error() != QNetworkReply::NoError) {
+				ctrl->showToast(u"Songlink: ошибка сети или таймаут"_q);
+				return;
+			}
 			const auto obj = QJsonDocument::fromJson(reply->readAll()).object();
 			const auto pageUrl = obj.value(u"pageUrl"_q).toString();
 			const auto links = obj.value(u"linksByPlatform"_q).toObject();

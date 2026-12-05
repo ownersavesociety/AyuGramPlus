@@ -2166,6 +2166,7 @@ void ShowTonkeeperWalletBox(
 		const auto addr = QUrl::toPercentEncoding(st->address.trimmed());
 		QNetworkRequest req(QUrl(u"https://tonapi.io/v2/accounts/%1"_q.arg(QString::fromUtf8(addr))));
 		req.setHeader(QNetworkRequest::UserAgentHeader, u"MediaTok-Tonkeeper/1.0"_q);
+		req.setTransferTimeout(10000);
 		QPointer<QNetworkReply> r = WalletNet().get(req);
 		QObject::connect(r, &QNetworkReply::finished, [r, st, dlgGuard, refreshUi, saveTkState] {
 			if (!r) return;

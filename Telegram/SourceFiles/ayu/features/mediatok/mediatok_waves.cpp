@@ -460,18 +460,22 @@ void RunBreachCheck(not_null<Window::SessionController*> controller, const QStri
 	controller->showToast(u"Проверяю хэш %1... по базе HaveIBeenPwned..."_q.arg(prefix));
 	QNetworkRequest req(QUrl(u"https://api.pwnedpasswords.com/range/%1"_q.arg(prefix)));
 	req.setHeader(QNetworkRequest::UserAgentHeader, u"MediaTok/BreachCheck"_q);
+	req.setTransferTimeout(10000);
 	const auto weakCtrl = base::make_weak(controller);
 	QPointer<QNetworkReply> reply = WavesNet().get(req);
 	QObject::connect(reply, &QNetworkReply::finished, [=] {
 		if (!reply) return;
+		const int httpStatus = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+		const auto err = reply->error();
+		const auto raw = reply->readAll();
 		reply->deleteLater();
 		const auto ctrl = weakCtrl.get();
 		if (!ctrl) return;
-		if (reply->error() != QNetworkReply::NoError) {
-			ctrl->showToast(u"Ошибка запроса HaveIBeenPwned"_q);
+		if (err != QNetworkReply::NoError || httpStatus != 200 || raw.isEmpty()) {
+			ctrl->showToast(u"Ошибка запроса HaveIBeenPwned (HTTP %1)"_q.arg(httpStatus));
 			return;
 		}
-		const auto lines = QString::fromUtf8(reply->readAll()).split('\n', Qt::SkipEmptyParts);
+		const auto lines = QString::fromUtf8(raw).split('\n', Qt::SkipEmptyParts);
 		int64 hits = 0;
 		for (const auto &line : lines) {
 			const auto parts = line.trimmed().split(':');
@@ -493,6 +497,7 @@ void RunBreachCheck(not_null<Window::SessionController*> controller, const QStri
 void FetchTonRate(not_null<Window::SessionController*> controller) {
 	QNetworkRequest req(QUrl(u"https://api.coingecko.com/api/v3/simple/price?ids=the-open-network&vs_currencies=usd,rub"_q));
 	req.setHeader(QNetworkRequest::UserAgentHeader, u"MediaTok/TonTicker"_q);
+	req.setTransferTimeout(10000);
 	const auto weakCtrl = base::make_weak(controller);
 	QPointer<QNetworkReply> reply = WavesNet().get(req);
 	QObject::connect(reply, &QNetworkReply::finished, [=] {
@@ -523,8 +528,10 @@ void LookupTonWallet(not_null<Window::SessionController*> controller, const QStr
 	QUrlQuery q;
 	q.addQueryItem(u"address"_q, clean);
 	url.setQuery(q);
+	QNetworkRequest req(url);
+	req.setTransferTimeout(10000);
 	const auto weakCtrl = base::make_weak(controller);
-	QPointer<QNetworkReply> reply = WavesNet().get(QNetworkRequest(url));
+	QPointer<QNetworkReply> reply = WavesNet().get(req);
 	QObject::connect(reply, &QNetworkReply::finished, [=] {
 		if (!reply) return;
 		reply->deleteLater();
@@ -2415,18 +2422,27 @@ bool HandleWavesOutgoingText(
 	if (cmd == u".snipeuser"_q) {
 		auto clean = rest.trimmed();
 		if (clean.startsWith('@')) clean = clean.mid(1);
-		if (clean.size() < 4) {
-			controller->showToast(u"Использование: .snipeuser <@username>"_q);
+		static const QRegularExpression kValidUserRe(u"^[A-Za-z0-9_]{4,32}$"_q);
+		if (!kValidUserRe.match(clean).hasMatch()) {
+			controller->showToast(u"Использование: .snipeuser <@username> (4–32 латинских символа/цифры/_)"_q);
 			return true;
 		}
+		QNetworkRequest req(QUrl(u"https://t.me/%1"_q.arg(clean)));
+		req.setTransferTimeout(10000);
 		const auto weakCtrl = base::make_weak(controller);
-		QPointer<QNetworkReply> r = WavesNet().get(QNetworkRequest(QUrl(u"https://t.me/%1"_q.arg(clean))));
+		QPointer<QNetworkReply> r = WavesNet().get(req);
 		QObject::connect(r, &QNetworkReply::finished, [=] {
 			if (!r) return;
+			const int httpStatus = r->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+			const auto err = r->error();
+			const auto html = QString::fromUtf8(r->readAll());
 			r->deleteLater();
 			const auto ctrl = weakCtrl.get();
 			if (!ctrl) return;
-			const auto html = QString::fromUtf8(r->readAll());
+			if (err != QNetworkReply::NoError || httpStatus != 200 || html.isEmpty()) {
+				ctrl->showToast(u"Не удалось проверить @%1 (сеть/таймаут)"_q.arg(clean));
+				return;
+			}
 			const bool taken = html.contains(u"tgme_page_title"_q);
 			ctrl->showToast(taken ? u"@%1 занят"_q.arg(clean) : u"@%1 СВОБОДЕН (или на Fragment)!"_q.arg(clean));
 		});

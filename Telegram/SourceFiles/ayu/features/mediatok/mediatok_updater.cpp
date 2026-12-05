@@ -687,6 +687,7 @@ void ShowUpdateCenterBox(not_null<Window::SessionController*> controller) {
 			QNetworkRequest::UserAgentHeader,
 			u"MediaTokDesktop/%1"_q.arg(localBuild));
 		req.setRawHeader("Accept", "application/vnd.github+json");
+		req.setTransferTimeout(15000);
 		QPointer<QNetworkReply> reply = NetworkManager().get(req);
 		QObject::connect(reply, &QNetworkReply::finished, [=] {
 			if (!reply) return;
@@ -700,7 +701,10 @@ void ShowUpdateCenterBox(not_null<Window::SessionController*> controller) {
 				return;
 			}
 			const auto doc = QJsonDocument::fromJson(bytes);
-			if (!doc.isObject()) return;
+			if (!doc.isObject()) {
+				*statusVar = u"Текущая сборка: #%1\nНекорректный ответ сервера обновлений."_q.arg(localBuild);
+				return;
+			}
 			const auto obj = doc.object();
 			const auto tag = obj.value(u"tag_name"_q).toString().trimmed();
 			const int remoteBuild = ParseWinReleaseNumber(tag);

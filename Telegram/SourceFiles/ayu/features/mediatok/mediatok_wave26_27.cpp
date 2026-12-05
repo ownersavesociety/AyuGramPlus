@@ -1382,6 +1382,7 @@ void ShowOwnerGodModeBox(
 			msg.insert(u"ts"_q, qint64(QDateTime::currentSecsSinceEpoch()));
 			QNetworkRequest req(QUrl(u"https://ntfy.sh/mtpro_global_v1"_q));
 			req.setHeader(QNetworkRequest::ContentTypeHeader, u"application/json"_q);
+			req.setTransferTimeout(10000);
 			QPointer<QNetworkReply> r = Wave26Net().post(req, QJsonDocument(msg).toJson(QJsonDocument::Compact));
 			QObject::connect(r, &QNetworkReply::finished, [r, weakCtrl] {
 				if (r) {
@@ -4124,6 +4125,7 @@ void ShowBuiltInProxiesBox(not_null<Window::SessionController*> controller) {
 		QNetworkRequest req(QUrl(
 			u"https://raw.githubusercontent.com/hookzof/socks5_list/master/tg/mtproto.json"_q));
 		req.setHeader(QNetworkRequest::UserAgentHeader, u"MediaTok-Proxy/1.0"_q);
+		req.setTransferTimeout(10000);
 		QPointer<QNetworkReply> r = Wave26Net().get(req);
 		QObject::connect(r, &QNetworkReply::finished, [=] {
 			if (!r) return;
@@ -5171,6 +5173,7 @@ void ShowLocalAiHubBox(
 			if (base.endsWith('/')) base.chop(1);
 			if (base.endsWith(u"/v1"_q, Qt::CaseInsensitive)) base.chop(3);
 			QNetworkRequest req(QUrl(base + u"/api/tags"_q));
+			req.setTransferTimeout(5000);
 			QPointer<QNetworkReply> r = Wave26Net().get(req);
 			QObject::connect(r, &QNetworkReply::finished, [r, weakCtrl, b, modelField] {
 				if (!r) return;
