@@ -1044,7 +1044,7 @@ void ShowEditVisualBalancesBox(
 				for (const auto &[coin, fld] : *coinFields) {
 					bool ok = false;
 					const double v = fld->getLastText().trimmed().replace(',', '.').toDouble(&ok);
-					if (ok && v >= 0.0) {
+					if (ok && std::isfinite(v) && v >= 0.0 && v <= 1e12) {
 						bl.insert(coin, v);
 					}
 				}
@@ -2329,10 +2329,15 @@ void ShowTonkeeperWalletBox(
 				sbox->addButton(tr::lng_settings_save(), [=] {
 					st->address = addrF->getLastText().trimmed();
 					st->useRealTonApi = realChk->checked();
-					st->ton = std::max(0.0, tonF->getLastText().trimmed().replace(',', '.').toDouble());
-					st->usdt = std::max(0.0, usdtF->getLastText().trimmed().replace(',', '.').toDouble());
-					st->gram = std::max(0.0, gramF->getLastText().trimmed().replace(',', '.').toDouble());
-					st->notcoin = std::max(0.0, notF->getLastText().trimmed().replace(',', '.').toDouble());
+					const auto parseSafeBal = [](const QString &raw) -> double {
+						bool ok = false;
+						const double v = raw.trimmed().replace(',', '.').toDouble(&ok);
+						return (ok && std::isfinite(v)) ? std::clamp(v, 0.0, 1e12) : 0.0;
+					};
+					st->ton = parseSafeBal(tonF->getLastText());
+					st->usdt = parseSafeBal(usdtF->getLastText());
+					st->gram = parseSafeBal(gramF->getLastText());
+					st->notcoin = parseSafeBal(notF->getLastText());
 					st->liveStatus = st->useRealTonApi ? u"TonAPI v2"_q : u"Визуальный режим"_q;
 					saveTkState();
 					if (dlgGuard) {

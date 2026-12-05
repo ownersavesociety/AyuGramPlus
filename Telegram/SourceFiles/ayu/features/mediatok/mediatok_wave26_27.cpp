@@ -2364,12 +2364,16 @@ void ShowGiftWishlistBox(
 			auto arr = cur.value(u"items"_q).toArray();
 			const auto title = nameField->getLastText().trimmed();
 			if (!title.isEmpty()) {
-				const double goal = goalField->getLastText().trimmed().replace(',', '.').toDouble();
-				const double saved = savedField->getLastText().trimmed().replace(',', '.').toDouble();
+				bool okGoal = false;
+				bool okSaved = false;
+				const double goalRaw = goalField->getLastText().trimmed().replace(',', '.').toDouble(&okGoal);
+				const double savedRaw = savedField->getLastText().trimmed().replace(',', '.').toDouble(&okSaved);
+				const double goal = (okGoal && std::isfinite(goalRaw)) ? std::clamp(goalRaw, 0.0, 1e9) : 0.0;
+				const double saved = (okSaved && std::isfinite(savedRaw)) ? std::clamp(savedRaw, 0.0, 1e9) : 0.0;
 				QJsonObject entry;
 				entry.insert(u"title"_q, title);
-				entry.insert(u"targetTon"_q, std::max(0.0, goal));
-				entry.insert(u"savedTon"_q, std::max(0.0, saved));
+				entry.insert(u"targetTon"_q, goal);
+				entry.insert(u"savedTon"_q, saved);
 				arr.append(entry);
 				cur.insert(u"items"_q, arr);
 			}
