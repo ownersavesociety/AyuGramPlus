@@ -18,6 +18,8 @@
 #include "ui/wrap/vertical_layout.h"
 #include "window/window_session_controller.h"
 
+#include <QtCore/QPointer>
+
 namespace MediaTok {
 
 void ShowFeatureShowcaseBox(not_null<Window::SessionController*> controller) {
@@ -26,7 +28,7 @@ void ShowFeatureShowcaseBox(not_null<Window::SessionController*> controller) {
 		box->setTitle(rpl::single(u"Витрина топ-фич MediaTok"_q));
 		box->setWidth(st::boxWideWidth);
 
-		const auto weakBox = Ui::MakeWeak(box);
+		const auto weakBox = QPointer<Ui::GenericBox>(box.get());
 		const auto container = box->verticalLayout();
 
 		box->addRow(object_ptr<Ui::FlatLabel>(
