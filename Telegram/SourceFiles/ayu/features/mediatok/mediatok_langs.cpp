@@ -683,12 +683,18 @@ void ShowLanguageStudioBox(
 					int n = 0;
 					const auto obj = doc.object();
 					for (auto it = obj.begin(); it != obj.end(); ++it) {
+						const auto key = it.key().trimmed();
 						const auto v = it.value().toString();
-						if (!it.key().isEmpty() && !v.isEmpty()) {
-							gOverrides[it.key()] = v;
-							Lang::GetInstance().applyValue(it.key().toUtf8(), v.toUtf8());
-							++n;
+						if (key.isEmpty() || v.isEmpty() || v.size() > 4096) {
+							continue;
 						}
+						const auto keyLatin = key.toLatin1();
+						if (Lang::GetKeyIndex(QLatin1String(keyLatin.constData(), keyLatin.size())) == Lang::kKeysCount) {
+							continue;
+						}
+						gOverrides[key] = v;
+						Lang::GetInstance().applyValue(key.toUtf8(), v.toUtf8());
+						if (++n >= 20000) break;
 					}
 					SaveOverridesToDisk();
 					*filterVar = filterLabel();

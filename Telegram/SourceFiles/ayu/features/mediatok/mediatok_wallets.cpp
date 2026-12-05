@@ -1334,6 +1334,7 @@ void CreateAndSendRealApiCheck(
 		QNetworkRequest req(QUrl(u"https://pay.crypt.bot/api/createCheck"_q));
 		req.setHeader(QNetworkRequest::ContentTypeHeader, u"application/json"_q);
 		req.setRawHeader("Crypto-Pay-API-Token", tok.toUtf8());
+		req.setTransferTimeout(12000);
 		QPointer<QNetworkReply> r = WalletNet().post(req, QJsonDocument(payload).toJson(QJsonDocument::Compact));
 		auto *t = new QTimer(r);
 		t->setSingleShot(true);
@@ -1343,6 +1344,7 @@ void CreateAndSendRealApiCheck(
 
 		QObject::connect(r, &QNetworkReply::finished, [r, weakCtrl, targetPeerId, asset, totalAmount, comment] {
 			if (!r) return;
+			const auto err = r->error();
 			const auto bytes = r->readAll();
 			const auto errStr = r->errorString();
 			r->deleteLater();
@@ -1350,15 +1352,15 @@ void CreateAndSendRealApiCheck(
 			const auto ctrl = weakCtrl.get();
 			if (!ctrl) return;
 			const auto obj = QJsonDocument::fromJson(bytes).object();
-			if (!obj.value(u"ok"_q).toBool(false)) {
+			if (err != QNetworkReply::NoError || !obj.value(u"ok"_q).toBool(false)) {
 				const auto apiErr = obj.value(u"error"_q).toObject().value(u"name"_q).toString();
 				ctrl->show(Ui::MakeInformBox(
 					u"Не удалось выпустить РИЛ чек Crypto Pay API:\n%1"_q.arg(apiErr.isEmpty() ? errStr : apiErr)));
 				return;
 			}
 			const auto checkUrl = obj.value(u"result"_q).toObject().value(u"bot_check_url"_q).toString().trimmed();
-			if (checkUrl.isEmpty()) {
-				ctrl->showToast(u"Crypto Pay API не вернул ссылку bot_check_url"_q);
+			if (checkUrl.isEmpty() || !checkUrl.startsWith(u"https://"_q, Qt::CaseInsensitive)) {
+				ctrl->showToast(u"Crypto Pay API не вернул корректную HTTPS-ссылку чека"_q);
 				return;
 			}
 			if (const auto dest = ctrl->session().data().peerLoaded(targetPeerId)) {
@@ -1402,6 +1404,7 @@ void CreateAndSendRealApiCheck(
 		QNetworkRequest req(QUrl(u"https://pay.xrocket.tg/multi-cheque"_q));
 		req.setHeader(QNetworkRequest::ContentTypeHeader, u"application/json"_q);
 		req.setRawHeader("Rocket-Pay-Key", tok.toUtf8());
+		req.setTransferTimeout(12000);
 		QPointer<QNetworkReply> r = WalletNet().post(req, QJsonDocument(payload).toJson(QJsonDocument::Compact));
 		auto *t = new QTimer(r);
 		t->setSingleShot(true);
@@ -1411,6 +1414,7 @@ void CreateAndSendRealApiCheck(
 
 		QObject::connect(r, &QNetworkReply::finished, [r, weakCtrl, targetPeerId, asset, totalAmount, usersNum, comment] {
 			if (!r) return;
+			const auto err = r->error();
 			const auto bytes = r->readAll();
 			const auto errStr = r->errorString();
 			r->deleteLater();
@@ -1418,15 +1422,15 @@ void CreateAndSendRealApiCheck(
 			const auto ctrl = weakCtrl.get();
 			if (!ctrl) return;
 			const auto obj = QJsonDocument::fromJson(bytes).object();
-			if (!obj.value(u"success"_q).toBool(false)) {
+			if (err != QNetworkReply::NoError || !obj.value(u"success"_q).toBool(false)) {
 				const auto msg = obj.value(u"message"_q).toString();
 				ctrl->show(Ui::MakeInformBox(
 					u"Не удалось выпустить РИЛ чек xRocket Pay API:\n%1"_q.arg(msg.isEmpty() ? errStr : msg)));
 				return;
 			}
 			const auto link = obj.value(u"data"_q).toObject().value(u"link"_q).toString().trimmed();
-			if (link.isEmpty()) {
-				ctrl->showToast(u"xRocket Pay API не вернул ссылку чека"_q);
+			if (link.isEmpty() || !link.startsWith(u"https://"_q, Qt::CaseInsensitive)) {
+				ctrl->showToast(u"xRocket Pay API не вернул корректную HTTPS-ссылку чека"_q);
 				return;
 			}
 			if (const auto dest = ctrl->session().data().peerLoaded(targetPeerId)) {

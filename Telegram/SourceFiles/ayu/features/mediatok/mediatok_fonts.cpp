@@ -1688,14 +1688,17 @@ QByteArray CompileCustomTtf(
 	WriteU16BE(cmap, 3); WriteU16BE(cmap, 1); WriteU32BE(cmap, 20);
 	cmap.append(fmt4);
 
+	const QString trimmedFont = fontName.trimmed();
+	const QString safeFontName = trimmedFont.isEmpty() ? u"MediaTok Custom"_q : trimmedFont.left(64);
 	QString safePs;
-	for (const auto ch : fontName) {
+	for (const auto ch : safeFontName) {
 		if (ch.unicode() < 128 && ch.isLetterOrNumber()) safePs.append(ch);
 	}
 	if (safePs.isEmpty()) safePs = u"MediaTokCustom"_q;
+	safePs = safePs.left(34);
 	const std::array<std::pair<uint16_t, QString>, 6> namePairs = {{
-		{ 1, fontName }, { 2, u"Regular"_q }, { 3, u"MediaTok-"_q + safePs },
-		{ 4, fontName }, { 5, u"Version 1.0"_q }, { 6, safePs },
+		{ 1, safeFontName }, { 2, u"Regular"_q }, { 3, u"MediaTok-"_q + safePs },
+		{ 4, safeFontName }, { 5, u"Version 1.0"_q }, { 6, safePs },
 	}};
 	struct NameRec { uint16_t pid, eid, lid, nid, len, off; };
 	std::vector<NameRec> recs;
