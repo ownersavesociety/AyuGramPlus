@@ -24,6 +24,7 @@
 #include <QtCore/QJsonDocument>
 #include <QtCore/QJsonObject>
 #include <QtCore/QPointer>
+#include <QtCore/QSaveFile>
 #include <QtGui/QClipboard>
 #include <QtGui/QGuiApplication>
 
@@ -328,9 +329,14 @@ void SaveOverridesToDisk() {
 	for (const auto &[k, v] : gOverrides) {
 		obj.insert(k, v);
 	}
-	QFile f(LangFilePath());
-	if (f.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
-		f.write(QJsonDocument(obj).toJson(QJsonDocument::Indented));
+	QSaveFile f(LangFilePath());
+	if (f.open(QIODevice::WriteOnly)) {
+		const auto data = QJsonDocument(obj).toJson(QJsonDocument::Indented);
+		if (f.write(data) == data.size()) {
+			f.commit();
+		} else {
+			f.cancelWriting();
+		}
 	}
 }
 

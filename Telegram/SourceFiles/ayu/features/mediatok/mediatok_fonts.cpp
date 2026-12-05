@@ -37,6 +37,7 @@
 #include <QtCore/QHash>
 #include <QtCore/QPointer>
 #include <QtCore/QRegularExpression>
+#include <QtCore/QSaveFile>
 #include <QtGui/QBrush>
 #include <QtGui/QClipboard>
 #include <QtGui/QColor>
@@ -885,9 +886,14 @@ void SetActiveChatTextStyleId(const QString &styleId) {
 	}
 	gActiveChatStyle = validated;
 	QDir().mkpath(FontsDirPath());
-	QFile f(ChatStyleFilePath());
-	if (f.open(QIODevice::WriteOnly | QIODevice::Truncate | QIODevice::Text)) {
-		f.write(gActiveChatStyle.toUtf8());
+	QSaveFile f(ChatStyleFilePath());
+	if (f.open(QIODevice::WriteOnly | QIODevice::Text)) {
+		const auto data = gActiveChatStyle.toUtf8();
+		if (f.write(data) == data.size()) {
+			f.commit();
+		} else {
+			f.cancelWriting();
+		}
 	}
 }
 
@@ -2088,13 +2094,12 @@ void ShowTtfCreatorBox(not_null<Window::SessionController*> controller) {
 			const auto bytes = CompileCustomTtf(rawName, st->grids, st->pixelStyle);
 			QDir().mkpath(FontsDirPath());
 			const auto outPath = FontsDirPath() + u"/"_q + safeFile + u".ttf"_q;
-			QFile f(outPath);
-			if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+			QSaveFile f(outPath);
+			if (!f.open(QIODevice::WriteOnly) || f.write(bytes) != bytes.size() || !f.commit()) {
+				f.cancelWriting();
 				if (const auto s = weak.get()) s->showToast(u"Не удалось сохранить .ttf"_q);
 				return;
 			}
-			f.write(bytes);
-			f.close();
 
 			const int fid = QFontDatabase::addApplicationFont(outPath);
 			const auto fams = (fid >= 0) ? QFontDatabase::applicationFontFamilies(fid) : QStringList();
