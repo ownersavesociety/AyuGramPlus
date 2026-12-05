@@ -4947,12 +4947,18 @@ struct MindMapTree {
 	if (lines.size() == 1) {
 		const auto single = lines.front().trimmed();
 		const auto sentences = single.split(QRegularExpression(u"[.;!?—]+\\s*"_q), Qt::SkipEmptyParts);
+		if (sentences.isEmpty()) {
+			tree.rootTitle = single.isEmpty() ? u"Mind-Map"_q : single.left(48);
+			tree.branches.push_back({ u"Главная идея"_q, { u"Деталь 1"_q, u"Деталь 2"_q } });
+			return tree;
+		}
 		tree.rootTitle = sentences.first().trimmed().left(48);
 		if (sentences.size() > 1) {
 			for (int i = 1; i < std::min<int>(7, sentences.size()); ++i) {
 				const auto chunk = sentences[i].trimmed();
 				if (chunk.isEmpty()) continue;
 				const auto subParts = chunk.split(',', Qt::SkipEmptyParts);
+				if (subParts.isEmpty()) continue;
 				MindMapBranch br;
 				br.title = subParts.first().trimmed().left(44);
 				for (int j = 1; j < std::min<int>(5, subParts.size()); ++j) {

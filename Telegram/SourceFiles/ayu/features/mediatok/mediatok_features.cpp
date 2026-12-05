@@ -1918,7 +1918,7 @@ void DeleteMyMessagesInPeer(
 				session->data().processNonChannelMessagesDeleted(ids);
 			}
 			const auto deleted = index + ids.size();
-			const auto delay = crl::time(450 + base::RandomValue<int>() % 350);
+			const auto delay = crl::time(450 + int(base::RandomValue<uint32>() % 350));
 			base::call_delayed(delay, session, [=] { (*removeNext)(deleted); });
 		};
 		const auto fail = [=](const MTP::Error &error) {
@@ -1930,7 +1930,7 @@ void DeleteMyMessagesInPeer(
 					? type.mid(underscore + 1).toInt()
 					: 1;
 				base::call_delayed(
-					crl::time(std::max(seconds, 1) * 1000),
+					crl::time(std::clamp(seconds, 1, 86400)) * 1000,
 					session,
 					[=] { (*removeNext)(index); });
 				return;
