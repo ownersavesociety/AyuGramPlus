@@ -108,9 +108,6 @@ void ShowFinanceHubBox(
 	not_null<Window::SessionController*> controller,
 	PeerData *peer = nullptr);
 void ShowP2PRatesBox(not_null<Window::SessionController*> controller);
-void ShowProfileNetWorthBox(
-	not_null<Window::SessionController*> controller,
-	PeerData *peer = nullptr);
 void ShowGiftWishlistBox(
 	not_null<Window::SessionController*> controller,
 	PeerData *peer = nullptr);

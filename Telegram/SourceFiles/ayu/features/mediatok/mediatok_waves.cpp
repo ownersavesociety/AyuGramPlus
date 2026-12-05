@@ -1846,7 +1846,7 @@ void ShowCommandPaletteBox(not_null<Window::SessionController*> controller, Peer
 		addAction(u"Кошельки Gram, CryptoBot @send и xRocket — Визуал + Рил (.wallets)"_q, [=] { ShowCryptoWalletsHubBox(controller, targetPeer); });
 		addAction(u"Все инструменты Waves 26–27 (.waves26)"_q, [=] { ShowWave26_27HubBox(controller, targetPeer); });
 		addAction(u"MediaTok Pro Hub + Триал 72ч + mt-gift-pro:// (.pro)"_q, [=] { ShowMediaTokProHubBox(controller, targetPeer); });
-		addAction(u"Финансы, P2P курсы, NetWorth и боты (.finance)"_q, [=] { ShowFinanceHubBox(controller, targetPeer); });
+		addAction(u"Финансы, P2P курсы и боты (.finance)"_q, [=] { ShowFinanceHubBox(controller, targetPeer); });
 		addAction(u"Локальный ИИ Ollama без облака (.localai)"_q, [=] { ShowLocalAiHubBox(controller, targetPeer->owner().history(targetPeer).get()); });
 		addAction(u"Схемы Mind-Map в PNG и Markdown (.mindmap)"_q, [=] { ShowMindMapGeneratorBox(controller, targetPeer->owner().history(targetPeer).get()); });
 		addAction(u"Непрерывная лента картинок (.webtoon)"_q, [=] { ShowWebtoonReaderBox(controller, targetPeer); });

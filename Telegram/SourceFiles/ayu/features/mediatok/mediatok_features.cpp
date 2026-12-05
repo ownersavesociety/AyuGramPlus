@@ -1743,7 +1743,7 @@ void ShowHelpBox(not_null<Window::SessionController*> controller) {
 		"• .wallets / .gram / .send / .cryptobot / .xrocket — Визуал + Рил кошельки Gram, CryptoBot @send и xRocket (1:1 чеки via @bot + TonAPI / Pay API)\n"
 		"• .pro / .godmode / .activate — MediaTok Pro, триал 72ч, выпуск и активация ключей MTPRO1 / mt-gift-pro://\n"
 		"• .finance / .p2p / .stars [N] / .xray — финансы, курсы TON/USDT, пересчёт Stars Fragment vs магазин и рентген платного поста\n"
-		"• .networth / .wishlist / .avatardate — оценка портфеля (NFT + +888 + @user), копилка в TON и дата аватарок до секунды + DC\n"
+		"• .wishlist / .avatardate — вишлист подарков с копилкой в TON и дата аватарок до секунды + DC\n"
 		"• .cropscreen / .blurpii / .smartdraft — авто-обрезка рамок скриншота, замазывание карт/реквизитов и деловые шаблоны\n"
 		"• .localai [tldr | запрос] / .localai! — локальный Ollama (127.0.0.1:11434) без облака\n"
 		"• .mindmap [тема] / .webtoon / .oled — генератор PNG+Markdown схем Mind-Map, непрерывная лента картинок и OLED-настройки\n"
@@ -2226,6 +2226,9 @@ std::optional<int> ParseDurationSeconds(const QString &raw) {
 	} else if (unit == u"d"_q || unit == u"д"_q) {
 		mult = 86400;
 	}
+	if (num > 604800 / mult) {
+		return 604800;
+	}
 	const int64 secs = num * mult;
 	return int(std::clamp<int64>(secs, 2, 604800));
 }
@@ -2513,8 +2516,11 @@ bool HandleOutgoingText(
 				const auto memo = memoField->getLastText().trimmed();
 				bool ok = false;
 				const double tonVal = amtStr.toDouble(&ok);
-				const auto nano = (ok && tonVal > 0.0) ? qint64(std::llround(tonVal * 1000000000.0)) : qint64(0);
-				QUrl url(u"https://app.tonkeeper.com/transfer/%1"_q.arg(addr));
+				const auto nano = (ok && std::isfinite(tonVal) && tonVal > 0.0 && tonVal <= 1e9)
+					? qint64(std::llround(tonVal * 1000000000.0))
+					: qint64(0);
+				const auto safeAddr = QString::fromUtf8(QUrl::toPercentEncoding(addr));
+				QUrl url(u"https://app.tonkeeper.com/transfer/%1"_q.arg(safeAddr));
 				QUrlQuery q;
 				if (nano > 0) q.addQueryItem(u"amount"_q, QString::number(nano));
 				if (!memo.isEmpty()) q.addQueryItem(u"text"_q, memo);
@@ -3208,9 +3214,14 @@ void SaveSyncTimestamp(int64 dialogId, int64 ts) {
 		readF.close();
 	}
 	obj.insert(QString::number(dialogId), qint64(ts));
-	QFile writeF(SyncStateFilePath());
-	if (writeF.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
-		writeF.write(QJsonDocument(obj).toJson(QJsonDocument::Compact));
+	QSaveFile writeF(SyncStateFilePath());
+	if (writeF.open(QIODevice::WriteOnly)) {
+		const auto bytes = QJsonDocument(obj).toJson(QJsonDocument::Compact);
+		if (writeF.write(bytes) == bytes.size()) {
+			writeF.commit();
+		} else {
+			writeF.cancelWriting();
+		}
 	}
 }
 

@@ -415,12 +415,6 @@ void AddAyuGramActions(PeerData *peerData,
 				},
 				&st::menuIconBot);
 			addAction(
-				u"Оценка портфеля (.networth)"_q,
-				[=] {
-					MediaTok::ShowProfileNetWorthBox(sessionController, peerData);
-				},
-				&st::menuIconGiftPremium);
-			addAction(
 				u"Дата загрузки аватарок (.avatardate)"_q,
 				[=] {
 					MediaTok::ShowAvatarDatesBox(sessionController, peerData);

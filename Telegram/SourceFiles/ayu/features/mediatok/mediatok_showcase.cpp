@@ -69,11 +69,6 @@ void ShowFeatureShowcaseBox(not_null<Window::SessionController*> controller) {
 				ShowTonkeeperWalletBox(c, nullptr);
 			});
 		addAction(
-			u"Оценка профиля и подарков (.networth • 90 коллекций NFT)"_q,
-			[](not_null<Window::SessionController*> c) {
-				ShowProfileNetWorthBox(c, nullptr);
-			});
-		addAction(
 			u"Финансовый хаб и P2P-курсы (.finance / .p2p)"_q,
 			[](not_null<Window::SessionController*> c) {
 				ShowFinanceHubBox(c, nullptr);
