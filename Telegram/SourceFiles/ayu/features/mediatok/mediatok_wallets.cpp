@@ -1673,9 +1673,9 @@ void ShowCryptoWalletSuiteBox(
 		const auto buildCheckParams = [=](bool isOutgoing, VisualCheckParams *out) -> bool {
 			bool okAmt = false;
 			const double amt = amountField->getLastText().trimmed().replace(',', '.').toDouble(&okAmt);
-			if (!okAmt || amt <= 0.0) {
+			if (!okAmt || !std::isfinite(amt) || amt <= 0.0 || amt > 1e9) {
 				if (const auto c = weakCtrl.get()) {
-					c->showToast(u"Введите корректную сумму чека больше 0"_q);
+					c->showToast(u"Введите корректную сумму чека (от 0 до 1 000 000 000)"_q);
 				}
 				return false;
 			}
@@ -1782,9 +1782,12 @@ void ShowCryptoWalletSuiteBox(
 				c->showToast(u"У собеседника в «О себе» не указан UQ/EQ-адрес — вставьте адрес получателя в поле выше"_q);
 				return;
 			}
-			const double amt = std::max(0.0, amountField->getLastText().trimmed().replace(',', '.').toDouble());
+			bool okAmt = false;
+			const double rawAmt = amountField->getLastText().trimmed().replace(',', '.').toDouble(&okAmt);
+			const double amt = (okAmt && std::isfinite(rawAmt) && rawAmt > 0.0 && rawAmt <= 1e9) ? rawAmt : 0.0;
 			const auto comm = commentField->getLastText().trimmed();
-			QUrl url(u"ton://transfer/%1"_q.arg(destAddr));
+			const auto safeAddr = QString::fromUtf8(QUrl::toPercentEncoding(destAddr));
+			QUrl url(u"ton://transfer/%1"_q.arg(safeAddr));
 			QUrlQuery q;
 			if (asGramJetton) {
 				q.addQueryItem(u"jetton"_q, QString::fromLatin1(kGramJettonMaster));
@@ -1861,7 +1864,9 @@ void ShowCryptoWalletSuiteBox(
 					s.insert(tokenJsonField, tok);
 					root.insert(pKey, s);
 				});
-				const double amt = amountField->getLastText().trimmed().replace(',', '.').toDouble();
+				bool okAmt = false;
+				const double rawAmt = amountField->getLastText().trimmed().replace(',', '.').toDouble(&okAmt);
+				const double amt = (okAmt && std::isfinite(rawAmt) && rawAmt > 0.0 && rawAmt <= 1e9) ? rawAmt : 0.0;
 				const int acts = std::max(1, activationsField->getLastText().trimmed().toInt());
 				const auto comm = commentField->getLastText().trimmed();
 				const auto pass = passwordField->getLastText().trimmed();
@@ -2201,10 +2206,13 @@ void ShowTonkeeperWalletBox(
 					sbox, st::defaultInputField, rpl::single(u"Комментарий (необязательно)"_q), QString()));
 				sbox->addButton(rpl::single(u"Отправить (ton://transfer)"_q), [=] {
 					const auto to = toF->getLastText().trimmed();
-					const double amt = amtF->getLastText().trimmed().replace(',', '.').toDouble();
+					bool okAmt = false;
+					const double rawAmt = amtF->getLastText().trimmed().replace(',', '.').toDouble(&okAmt);
+					const double amt = (okAmt && std::isfinite(rawAmt) && rawAmt > 0.0 && rawAmt <= 1e9) ? rawAmt : 0.0;
 					const auto memo = memoF->getLastText().trimmed();
 					if (to.isEmpty()) return;
-					QUrl url(u"ton://transfer/%1"_q.arg(to));
+					const auto safeTo = QString::fromUtf8(QUrl::toPercentEncoding(to));
+					QUrl url(u"ton://transfer/%1"_q.arg(safeTo));
 					QUrlQuery q;
 					if (amt > 0.0) {
 						q.addQueryItem(u"amount"_q, QString::number(qint64(std::llround(amt * 1e9))));
@@ -2399,7 +2407,7 @@ bool HandleCryptoWalletOutgoingCommand(
 
 	bool okAmt = false;
 	const double amount = tokens[0].replace(',', '.').toDouble(&okAmt);
-	if (!okAmt || amount <= 0.0) {
+	if (!okAmt || !std::isfinite(amount) || amount <= 0.0 || amount > 1e9) {
 		ShowCryptoWalletSuiteBox(controller, peer, *provider);
 		return true;
 	}
